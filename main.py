@@ -1,199 +1,289 @@
-import json
 import random
 
+import storage
+import importer
+import dictionary
+
+
 def printMenu():
-    print("1: add vocab")
+    print("\n1: add vocab")
     print("2: start quiz")
     print("3: show results")
-    print("4: show mistakes")
-    print("5: quit")
+    print("4: show weakest words")
+    print("5: import from CSV/Excel")
+    print("6: fetch meanings (optional)")
+    print("7: switch profile")
+    print("8: quit")
 
 
-def choose_word(words, stats):
-    items = list(words.items())
+def pick_profile():
+    users = storage.list_users()
+    if users:
+        print("\nexisting profiles:", ", ".join(users))
+    else:
+        print("\nno profiles yet - the name you enter creates one")
+    name = ""
+    while not name:
+        name = input("enter profile name: ").strip().lower()
+    return name
 
-    weighted_listed = []
-    
-    for word, rep in items:
-        repetition = words[word]["repetition"]
-        mistakes = stats["mistakes"].get(word, 0)
 
-        weight = (1 +  mistakes) * (1 + repetition)
-
-        weighted_listed.extend([word] * weight)
-
-    return random.choice(weighted_listed)
+def choose_word(words):
+    population = list(words.keys())
+    weights = []
+    for word in population:
+        rec = words[word]
+        attempts = rec.get("attempts", 0)
+        wrong = rec.get("wrong", 0)
+        remaining = rec.get("remaining", 0)
+        # error rate (per guess) dominates; the second term keeps new and
+        # high-repetition words in rotation even before any mistakes.
+        weight = (1 + wrong) / (1 + attempts) * 100 + (1 + wrong) * remaining
+        weights.append(weight)
+    return random.choices(population, weights=weights, k=1)[0]
 
 
 def addVocab(words):
-    print("write menu to get back to the main menu")
+    print("type 'menu' to go back to the main menu")
     while True:
-        vocab = str(input("enter the vocab: "))
-        if vocab.lower() == "menu":
+        vocab = input("enter the vocab: ").strip().lower()
+        if vocab == "menu":
             return
-        rep = input(" enter the repetition: ")
+        if not vocab:
+            continue
 
+        rep = input("enter the repetition (blank = 5): ").strip()
         if rep == "menu":
             return
-        
-        if rep == "":
-            rep = 5
+        try:
+            repetition = int(rep) if rep else 5
+        except ValueError:
+            repetition = 5
+
+        meaning = dictionary.lookup(vocab)
+        words[vocab] = importer.new_word(repetition, meaning)
+        print(f"added: {vocab} -> {repetition}")
+        if meaning:
+            print(f"meaning: {meaning}")
         else:
-            rep = int(rep)
+            print("meaning: not found / offline (you can fetch it later via option 6)")
 
-        print(f"added : {vocab} -> {rep}")
-        words[vocab] = {
-            "repetition" : rep,
-            "ease" : 2.5,
-            "next_show" : 0
-            }
-        with open("vocab.json", "w") as file:
-            json.dump(words, file, indent=4)
-        print("saved!")
 
-        
 def mask_word(word):
-    if len(word) <= 6:
-        reveal = 3
-    elif len(word) <= 10:
-        reveal = 4
-    else:
-        reveal = 5
-    return word[:reveal] + "_" *(len(word) - reveal)
+    """Reveal first and last letters, blank a chunk of the interior - the
+    TOEFL fill-in-the-blank shape where you type the missing letters."""
+    n = len(word)
+    if n <= 2:
+        return word
+    interior = list(range(1, n - 1))
+    k = max(1, len(interior) // 2)
+    blanked = set(random.sample(interior, k))
+    return "".join("_" if i in blanked else ch for i, ch in enumerate(word))
 
 
 def startQuiz(words, stats):
     if not words:
-        print("no vocab found")
+        print("no vocab found - add some or import a CSV/Excel file first")
         return
     stats["total_runs"] += 1
-    item = list(words.items())
-    num_questions = input("how many questions? ")
 
+    num_questions = input("how many questions? ").strip()
     if num_questions.lower() == "menu":
         return
-
-    num_questions = int(num_questions)
+    try:
+        num_questions = int(num_questions)
+    except ValueError:
+        print("not a number")
+        return
 
     for i in range(num_questions):
-        word = choose_word(words, stats)
+        if not words:
+            print("\nall words mastered - nothing left to ask!")
+            break
+
+        word = choose_word(words)
+        rec = words[word]
         stats["total_questions"] += 1
-        print(f"\n Question{i+1}")
+
+        print(f"\nQuestion {i + 1}")
         print("complete the word:")
-        masked = mask_word(word)
-        print(masked)
+        print(mask_word(word))
 
-        attempts = 3
+        attempts_left = 3
         success = False
+        hint_shown = False
 
-        while attempts > 0:
+        while attempts_left > 0:
             answer = input("your answer: ").strip().lower()
             if len(answer) != len(word):
-                print(f"Please enter exactly {len(word)} letters.")
+                print(f"please enter exactly {len(word)} letters")
                 continue
-            if answer == word.lower():
-                print("correct ✅ ")
-                stats["correct_answers"] += 1
 
-                words[word]["repetition"] -= 1
-                if words[word]["repetition"] <= 0:
+            rec["attempts"] += 1
+            if answer == word:
+                print("correct ✅")
+                stats["correct_answers"] += 1
+                rec["remaining"] -= 1
+                if rec["remaining"] <= 0:
                     if word not in stats["mastered_words"]:
                         stats["mastered_words"].append(word)
-                        del words[word]
+                    del words[word]
+                    print(f"mastered: {word} \U0001f389")
                 success = True
                 break
             else:
-                attempts -= 1
-                print(f"wrong ❌ atempts lefs: {attempts}")
-                stats["mistakes"][word] = stats["mistakes"].get(word, 0) + 1
+                rec["wrong"] += 1
+                attempts_left -= 1
+                print(f"wrong ❌ attempts left: {attempts_left}")
+                if not hint_shown and rec.get("meaning"):
+                    print(f"hint (meaning): {rec['meaning']}")
+                    hint_shown = True
+
         if not success:
-            print(f"correct answer was {word}")
+            print(f"correct answer was: {word}")
             stats["wrong_answers"] += 1
 
-            
 
-    with open("vocab.json", "w") as file:
-        json.dump(words, file, indent=4)
-    with open("stats.json", "w") as file:
-        json.dump(stats, file, indent=4)
+def _error_rate(rec):
+    attempts = rec.get("attempts", 0)
+    if attempts == 0:
+        return 0.0
+    return rec.get("wrong", 0) / attempts
 
-def showmistake(stats):
-    mistakes = stats["mistakes"]
 
-    if not mistakes:
-        print("no mistake yet")
+def showWeakest(words):
+    attempted = [(w, r) for w, r in words.items() if r.get("attempts", 0) > 0]
+    if not attempted:
+        print("\nno attempts yet - take a quiz first")
         return
-    
-    sorted_words = sorted(mistakes.items(), key=lambda x: x[1], reverse = True)
+    attempted.sort(key=lambda wr: _error_rate(wr[1]), reverse=True)
 
-    print("\nmost difficult words:")
-
-    for word,count in sorted_words[:5]:
-        print(f"{word} -> {count} mistakes")
-
+    print("\nweakest words (highest error rate):")
+    for word, rec in attempted[:10]:
+        rate = _error_rate(rec) * 100
+        print(f"  {word:<20} {rate:5.1f}% wrong  ({rec['wrong']}/{rec['attempts']})")
 
 
 def showResult(stats, words):
     print("\n===== RESULTS =====")
 
-    print(f"words remaining: {len(words)}")
+    in_progress = len(words)
+    never_tried = sum(1 for r in words.values() if r.get("attempts", 0) == 0)
+    mastered = len(stats["mastered_words"])
 
-    print(f"Program used: {stats['total_runs']} times")
+    print(f"Words in progress: {in_progress}  (never attempted: {never_tried})")
+    print(f"Words mastered:    {mastered}")
+    print(f"Program used:      {stats['total_runs']} times")
+    print(f"Total questions:   {stats['total_questions']}")
+    print(f"Correct answers:   {stats['correct_answers']}")
+    print(f"Wrong answers:     {stats['wrong_answers']}")
 
-    print(f"Total Questions: {stats['total_questions']}")
+    if stats["total_questions"] > 0:
+        accuracy = stats["correct_answers"] / stats["total_questions"] * 100
+        print(f"Accuracy:          {accuracy:.2f}%")
 
-    print(f"Correct Answers: {stats['correct_answers']}")
+    # what to study next: the words choose_word would prioritize
+    if words:
+        ranked = sorted(
+            words.items(),
+            key=lambda wr: (1 + wr[1].get("wrong", 0)) / (1 + wr[1].get("attempts", 0)) * 100
+            + (1 + wr[1].get("wrong", 0)) * wr[1].get("remaining", 0),
+            reverse=True,
+        )
+        print("\nUp next (study these):")
+        for word, _ in ranked[:5]:
+            print(f"  - {word}")
 
-    print(f"Wrong Answers: {stats['wrong_answers']}")
+    showWeakest(words)
 
-    if stats['total_questions'] > 0:
-        accuracy = (
-            stats['correct_answers']
-            / stats['total_questions']
-        ) * 100
-
-        print(f"Accuracy: {accuracy:.2f}%")
-
-    print("\nMastered Words:")
-
+    print("\nMastered words:")
     if stats["mastered_words"]:
         for word in stats["mastered_words"]:
-            print("-", word)
+            print(f"  - {word}")
     else:
-        print("No mastered words yet")
+        print("  none yet")
+
+
+def importVocab(words):
+    path = input("path to .csv or .xlsx file: ").strip()
+    if not path or path.lower() == "menu":
+        return
+    try:
+        incoming = importer.import_words(path)
+    except (FileNotFoundError, ValueError, RuntimeError) as err:
+        print(f"import failed: {err}")
+        return
+
+    added = 0
+    for word, rec in incoming.items():
+        if word in words:
+            continue  # keep existing progress; skip duplicates
+        words[word] = rec
+        added += 1
+    print(f"imported {added} new words ({len(incoming) - added} already existed)")
+
+    if added:
+        answer = input("fetch meanings for new words now? (y/N): ").strip().lower()
+        if answer == "y":
+            fetchMeanings(words)
+
+
+def fetchMeanings(words):
+    pending = [w for w, r in words.items() if not r.get("meaning")]
+    if not pending:
+        print("all words already have meanings")
+        return
+    print(f"looking up {len(pending)} meanings (needs internet)...")
+    filled = 0
+    for word in pending:
+        meaning = dictionary.lookup(word)
+        if meaning:
+            words[word]["meaning"] = meaning
+            filled += 1
+    print(f"filled {filled} meanings ({len(pending) - filled} not found / offline)")
+
 
 def doSelected(choice, words, stats):
-    match choice:
-        case 1: addVocab(words)
-        case 2: startQuiz(words, stats)
-        case 3: showResult(stats, words)
-        case 4: showmistake(stats)
-        case 5: return False
+    """Returns 'quit', 'switch', or None."""
+    if choice == "1":
+        addVocab(words)
+    elif choice == "2":
+        startQuiz(words, stats)
+    elif choice == "3":
+        showResult(stats, words)
+    elif choice == "4":
+        showWeakest(words)
+    elif choice == "5":
+        importVocab(words)
+    elif choice == "6":
+        fetchMeanings(words)
+    elif choice == "7":
+        return "switch"
+    elif choice == "8":
+        return "quit"
+    else:
+        print("unknown option")
+    return None
 
 
-while True:
-    printMenu()
-    try:
-        with open("stats.json", "r") as file:
-            stats = json.load(file)
-    except:
-        stats = {
-            "total_runs": 0,
-            "total_questions": 0,
-            "correct_answers": 0,
-            "wrong_answers": 0,
-            "mastered_words": []
-                }
+def main():
+    name = pick_profile()
+    while True:
+        data = storage.load_user(name)
+        words = data["words"]
+        stats = data["stats"]
 
-    with open("vocab.json", "r") as file:
-        words = json.load(file)
+        printMenu()
+        choice = input("select function: ").strip()
+        action = doSelected(choice, words, stats)
 
-    selected = int(input("select function: "))
-    running = doSelected(selected, words, stats)
+        storage.save_user(name, data)
 
-    if running == False:
-        break
-
-    print(words)
+        if action == "quit":
+            break
+        if action == "switch":
+            name = pick_profile()
 
 
+if __name__ == "__main__":
+    main()
