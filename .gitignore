@@ -1,3 +1,4 @@
 data/
+dict/
 __pycache__/
 *.pyc

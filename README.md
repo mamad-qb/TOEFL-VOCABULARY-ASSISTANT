@@ -24,8 +24,9 @@ Both share the same data, logic, and CSV format.
 - **Bulk import** – add words from a **CSV or Excel (.xlsx)** file.
 - **Useful stats** – mastered / in-progress / never-tried counts, accuracy, a
   weakest-words table (by error rate), and an "up next" study list.
-- **Optional meanings** – fetch a short definition per word from a free dictionary
-  API. Optional and skipped silently when offline.
+- **Meanings** – definitions come from a local **offline dictionary** if one is
+  built (see below), falling back to a free online API. Skipped silently if neither
+  is available.
 
 ## Run the desktop app (Lexio)
 
@@ -48,6 +49,20 @@ For `.xlsx` import, also install openpyxl: `pip install -r requirements.txt`
 ```bash
 python main.py
 ```
+
+## Offline dictionary (optional)
+
+Meaning lookup works offline if you build a local dictionary from a Babylon
+glossary (`.BGL`). It is converted once into `dict/dictionary.db` (single words
+only, definitions trimmed):
+
+```bash
+pip install pyglossary
+python build_dict.py "/path/to/your.bgl"
+```
+
+`dict/` is git-ignored — the dictionary content is not redistributed. Without it,
+the app falls back to the free online dictionary API.
 
 ## Import file format
 

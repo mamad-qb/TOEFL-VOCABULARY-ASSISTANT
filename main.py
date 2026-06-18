@@ -70,15 +70,13 @@ def addVocab(words):
 
 
 def mask_word(word):
-    """Reveal first and last letters, blank a chunk of the interior - the
-    TOEFL fill-in-the-blank shape where you type the missing letters."""
+    """Reveal the beginning of the word and blank a continuous run of letters
+    at the end - the TOEFL fill-in-the-blank shape (e.g. advanced -> adva____)."""
     n = len(word)
-    if n <= 2:
+    if n <= 1:
         return word
-    interior = list(range(1, n - 1))
-    k = max(1, len(interior) // 2)
-    blanked = set(random.sample(interior, k))
-    return "".join("_" if i in blanked else ch for i, ch in enumerate(word))
+    reveal = max(1, (n + 1) // 2)
+    return word[:reveal] + "_" * (n - reveal)
 
 
 def startQuiz(words, stats):
@@ -87,11 +85,11 @@ def startQuiz(words, stats):
         return
     stats["total_runs"] += 1
 
-    num_questions = input("how many questions? ").strip()
-    if num_questions.lower() == "menu":
+    raw = input("how many questions? (blank = 10) ").strip()
+    if raw.lower() == "menu":
         return
     try:
-        num_questions = int(num_questions)
+        num_questions = int(raw) if raw else 10
     except ValueError:
         print("not a number")
         return

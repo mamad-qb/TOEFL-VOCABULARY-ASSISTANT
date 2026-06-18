@@ -96,10 +96,18 @@ class App(tk.Tk):
     def rerender(self):
         if self.profile is None:
             self.show_profile()
-        elif self.view == "quiz" and self.quiz:
-            self.show_quiz(resume=True)
+        elif self.view == "quiz":
+            self._rerender_quiz()
         else:
             getattr(self, "show_" + self.view)()
+
+    def _rerender_quiz(self):
+        if not self.quiz:
+            self._quiz_setup()
+        elif self.quiz.get("phase") == "summary":
+            self._show_summary()
+        else:
+            self._render_question()
 
     def clear(self):
         for w in self.container.winfo_children():
@@ -159,8 +167,7 @@ class App(tk.Tk):
                       padx=14, pady=7).pack(side="left", padx=(0, 6))
 
     def go(self, view):
-        if view != "quiz":
-            self.quiz = None
+        self.quiz = None
         getattr(self, "show_" + view)()
 
     # ---------- profile screen ----------
@@ -268,25 +275,59 @@ class App(tk.Tk):
         return c
 
     # ---------- quiz ----------
-    def show_quiz(self, resume=False):
+    def show_quiz(self):
         self.view = "quiz"
-        words = self.data["words"]
-        if not words:
+        if not self.data["words"]:
             self._simple_screen("Practice", "No words yet. Add a word or import a CSV to begin.")
             return
-        if not resume or not self.quiz:
-            self.data["stats"]["total_runs"] += 1
-            self.quiz = {"index": 0}
-            self.save()
-            self._next_question()
+        if not self.quiz:
+            self._quiz_setup()
+        elif self.quiz.get("phase") == "summary":
+            self._show_summary()
         else:
             self._render_question()
 
+    def _quiz_setup(self):
+        self.view = "quiz"
+        self.clear()
+        self.header()
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="x")
+        tk.Label(c, text="Practice session", bg=p["surface"], fg=p["text"],
+                 font=self.bold_font).pack(anchor="w", padx=20, pady=(18, 6))
+        tk.Label(c, text="How many words would you like to practice?",
+                 bg=p["surface"], fg=p["muted"], font=self.sub_font).pack(anchor="w", padx=20)
+        count_e = tk.Entry(c, font=self.body_font, bg=p["tile"], fg=p["text"],
+                           insertbackground=p["text"], relief="flat", highlightthickness=1,
+                           highlightbackground=p["border"], highlightcolor=p["primary"])
+        count_e.insert(0, "10")
+        count_e.pack(fill="x", padx=20, ipady=7, pady=(8, 14))
+        count_e.focus()
+        count_e.select_range(0, "end")
+
+        def begin():
+            try:
+                total = int(count_e.get())
+            except ValueError:
+                total = 10
+            self.start_quiz(max(1, total))
+
+        count_e.bind("<Return>", lambda e: begin())
+        self.btn(c, "Start practice", begin).pack(anchor="w", padx=20, pady=(0, 18))
+
+    def start_quiz(self, total):
+        self.data["stats"]["total_runs"] += 1
+        self.quiz = {"index": 0, "total": total, "correct": 0, "phase": "question"}
+        self.save()
+        self._next_question()
+
     def _next_question(self):
         words = self.data["words"]
-        if not words:
-            self._simple_screen("Practice", "Everything mastered! 🎉")
-            self.quiz = None
+        if self.quiz["index"] >= self.quiz["total"] or not words:
+            self._show_summary()
             return
         word = choose_word(words)
         self.quiz.update({"word": word, "masked": mask_word(word),
@@ -308,7 +349,7 @@ class App(tk.Tk):
 
         top = tk.Frame(card, bg=p["surface"])
         top.pack(fill="x", padx=20, pady=(18, 0))
-        tk.Label(top, text=f"Question {q['index']}", bg=p["surface"], fg=p["text"],
+        tk.Label(top, text=f"Question {q['index']} of {q['total']}", bg=p["surface"], fg=p["text"],
                  font=self.bold_font).pack(side="left")
         self.hearts = tk.Frame(top, bg=p["surface"])
         self.hearts.pack(side="right")
@@ -391,6 +432,7 @@ class App(tk.Tk):
         rec["attempts"] += 1
         if guess == q["word"]:
             self.data["stats"]["correct_answers"] += 1
+            self.quiz["correct"] += 1
             rec["remaining"] -= 1
             msg = "Correct ✓"
             if rec["remaining"] <= 0:
@@ -420,8 +462,34 @@ class App(tk.Tk):
         for e in self.entries:
             e.configure(state="disabled")
         self.check_btn.pack_forget()
+        last = self.quiz["index"] >= self.quiz["total"] or not self.data["words"]
+        self.next_btn.configure(text="See results" if last else "Next")
         self.next_btn.pack(side="left", padx=4)
         self.next_btn.focus()
+
+    def _show_summary(self):
+        self.view = "quiz"
+        self.quiz["phase"] = "summary"
+        self.clear()
+        self.header()
+        p = self.pal
+        asked = self.quiz["index"]
+        correct = self.quiz["correct"]
+        acc = round(correct / asked * 100) if asked else 0
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        inner = tk.Frame(c, bg=p["surface"])
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        tk.Label(inner, text="Practice complete 🎉", bg=p["surface"], fg=p["text"],
+                 font=self.h_font).pack(pady=(0, 8))
+        tk.Label(inner, text=f"You spelled {correct} of {asked} correctly  ({acc}%)",
+                 bg=p["surface"], fg=p["muted"], font=self.body_font).pack(pady=(0, 18))
+        row = tk.Frame(inner, bg=p["surface"])
+        row.pack()
+        self.btn(row, "Practice again", lambda: self.go("quiz")).pack(side="left", padx=4)
+        self.btn(row, "Home", self.show_dashboard, kind="ghost").pack(side="left", padx=4)
 
     # ---------- add word ----------
     def show_add(self):

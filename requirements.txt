@@ -1,1 +1,2 @@
 openpyxl
+# pyglossary  # only to (re)build the offline dictionary from a .BGL (see build_dict.py)
