@@ -77,12 +77,18 @@ def addVocab(words):
 
 
 def mask_word(word):
-    """Reveal the beginning of the word and blank a continuous run of letters
-    at the end - the TOEFL fill-in-the-blank shape (e.g. advanced -> adva____)."""
+    """Reveal the beginning of the word and blank a continuous run of letters at
+    the end. The number of revealed letters adapts to the word length:
+    3-6 letters -> 2 shown, 7-9 -> 3 shown, 10+ -> a random 3-5 shown."""
     n = len(word)
-    if n <= 1:
-        return word
-    reveal = max(1, (n + 1) // 2)
+    if n <= 2:
+        return word[:1] + "_" * (n - 1)
+    if n <= 6:
+        reveal = 2
+    elif n <= 9:
+        reveal = 3
+    else:
+        reveal = random.randint(3, 5)
     return word[:reveal] + "_" * (n - reveal)
 
 

@@ -7,6 +7,7 @@ Requires Tkinter (system package, e.g. 'sudo apt install python3-tk').
 
 import json
 import os
+import time
 from datetime import date, timedelta
 import tkinter as tk
 from tkinter import filedialog, font as tkfont
@@ -19,6 +20,8 @@ from main import choose_word, mask_word
 HEAD_FONTS = ["Inter", "Poppins", "Montserrat", "Ubuntu", "Cantarell", "Segoe UI", "DejaVu Sans"]
 BODY_FONTS = ["Inter", "Ubuntu", "Cantarell", "Open Sans", "Noto Sans", "Segoe UI", "DejaVu Sans"]
 MONO_FONTS = ["JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", "Consolas"]
+
+TYPING_REMOVE_AFTER = 3   # type a saved mistake correctly this many times to clear it
 
 
 def pick_font(root, prefs, size, weight="normal"):
@@ -106,6 +109,9 @@ class App(tk.Tk):
         self.profile = None
         self.data = None
         self.quiz = None
+        self.typing = None
+        self.typing_widget = None
+        self._blink_id = None
 
         self.h_font = pick_font(self, HEAD_FONTS, 22, "bold")
         self.sub_font = pick_font(self, BODY_FONTS, 11)
@@ -135,6 +141,10 @@ class App(tk.Tk):
             self.show_profile()
         elif self.view == "quiz":
             self._rerender_quiz()
+        elif self.view == "typing_run":
+            self._typing_render()
+        elif self.view == "typing_result":
+            self.show_typing()
         else:
             getattr(self, "show_" + self.view)()
 
@@ -147,6 +157,11 @@ class App(tk.Tk):
             self._render_question()
 
     def clear(self):
+        self.unbind("<Key>")
+        if self._blink_id:
+            self.after_cancel(self._blink_id)
+            self._blink_id = None
+        self.typing_widget = None
         for w in self.container.winfo_children():
             w.destroy()
         self.configure(bg=self.pal["bg"])
@@ -168,9 +183,10 @@ class App(tk.Tk):
         return tk.Frame(parent, bg=self.pal["surface"], highlightthickness=1,
                         highlightbackground=self.pal["border"])
 
-    def header(self):
+    def _topbar(self, items=()):
+        """Top bar with a hub-linked brand, optional nav pills, theme + profile."""
         p = self.pal
-        bar = tk.Frame(self.container, bg=self.pal["surface"], height=58,
+        bar = tk.Frame(self.container, bg=p["surface"], height=58,
                        highlightthickness=1, highlightbackground=p["border"])
         bar.pack(fill="x")
         bar.pack_propagate(False)
@@ -178,10 +194,13 @@ class App(tk.Tk):
         brand = tk.Frame(bar, bg=p["surface"])
         brand.pack(side="left", padx=18)
         logo = tk.Label(brand, text=" L ", bg=p["primary"], fg=p["on_primary"],
-                        font=self.bold_font)
+                        font=self.bold_font, cursor="hand2")
         logo.pack(side="left", pady=12)
-        tk.Label(brand, text="  Lexio", bg=p["surface"], fg=p["text"],
-                 font=self.bold_font).pack(side="left")
+        name = tk.Label(brand, text="  Lexio", bg=p["surface"], fg=p["text"],
+                        font=self.bold_font, cursor="hand2")
+        name.pack(side="left")
+        for wdg in (logo, name):
+            wdg.bind("<Button-1>", lambda e: self.show_hub())
 
         right = tk.Frame(bar, bg=p["surface"])
         right.pack(side="right", padx=14)
@@ -192,18 +211,67 @@ class App(tk.Tk):
                   font=self.sub_font, relief="flat", bd=0, bg=p["tile"], fg=p["text"],
                   padx=12, pady=6, cursor="hand2").pack(side="right")
 
-        nav = tk.Frame(self.container, bg=p["bg"])
-        nav.pack(fill="x", pady=(12, 0), padx=18)
-        for label, view in [("Home", "dashboard"), ("Practice", "quiz"),
-                            ("Progress", "progress"), ("Add word", "add"),
-                            ("Import", "import")]:
-            active = getattr(self, "view", "dashboard") == view
-            bg = p["primary"] if active else p["tile"]
-            fg = p["on_primary"] if active else p["text"]
-            hover = p["primary_hover"] if active else p["tile_hover"]
-            RoundedButton(nav, label, lambda v=view: self.go(v), self.sub_font,
-                          bg=bg, fg=fg, hover_bg=hover, radius=15,
-                          padx=15, pady=8).pack(side="left", padx=(0, 7))
+        if items:
+            nav = tk.Frame(self.container, bg=p["bg"])
+            nav.pack(fill="x", pady=(12, 0), padx=18)
+            for label, command, active in items:
+                bg = p["primary"] if active else p["tile"]
+                fg = p["on_primary"] if active else p["text"]
+                hover = p["primary_hover"] if active else p["tile_hover"]
+                RoundedButton(nav, label, command, self.sub_font,
+                              bg=bg, fg=fg, hover_bg=hover, radius=15,
+                              padx=15, pady=8).pack(side="left", padx=(0, 7))
+
+    def header(self):
+        v = getattr(self, "view", "dashboard")
+        items = [(label, (lambda vw=view: self.go(vw)), v == view)
+                 for label, view in [("Home", "dashboard"), ("Practice", "quiz"),
+                                     ("Progress", "progress"), ("Add word", "add"),
+                                     ("Import", "import")]]
+        self._topbar(items)
+
+    # ---------- hub (module picker) ----------
+    def show_hub(self):
+        self.view = "hub"
+        self.quiz = None
+        self.clear()
+        self._topbar()
+        p = self.pal
+        wrap = tk.Frame(self.container, bg=p["bg"])
+        wrap.pack(fill="both", expand=True, padx=18, pady=20)
+        tk.Label(wrap, text=f"Welcome, {self.profile}", bg=p["bg"], fg=p["text"],
+                 font=self.h_font).pack(anchor="w")
+        tk.Label(wrap, text="Choose what you'd like to practice.", bg=p["bg"],
+                 fg=p["muted"], font=self.sub_font).pack(anchor="w", pady=(2, 18))
+        cards = tk.Frame(wrap, bg=p["bg"])
+        cards.pack(fill="both", expand=True)
+        self._hub_card(cards, "Aa", "TOEFL Speller",
+                       "Fill-in-the-blank spelling drill with smart repetition and progress charts.",
+                       self.show_dashboard)
+        self._hub_card(cards, "[ ]", "Typing Trainer",
+                       "Type along a passage to build speed. Words you mistype are saved until you master them.",
+                       self.show_typing)
+        self._hub_card(cards, "✦", "Coming soon",
+                       "A third module - to be designed.", None)
+
+    def _hub_card(self, parent, icon, title, desc, command):
+        p = self.pal
+        enabled = command is not None
+        c = tk.Frame(parent, bg=p["surface"], highlightthickness=1,
+                     highlightbackground=p["border"])
+        c.pack(side="left", expand=True, fill="both", padx=6)
+        badge = tk.Label(c, text=f" {icon} ", bg=p["primary"] if enabled else p["tile"],
+                         fg=p["on_primary"] if enabled else p["muted"], font=self.h_font)
+        badge.pack(anchor="w", padx=18, pady=(20, 10))
+        tk.Label(c, text=title, bg=p["surface"], fg=p["text"] if enabled else p["muted"],
+                 font=self.bold_font).pack(anchor="w", padx=18)
+        tk.Label(c, text=desc, bg=p["surface"], fg=p["muted"], font=self.sub_font,
+                 wraplength=200, justify="left").pack(anchor="w", padx=18, pady=(6, 16))
+        if enabled:
+            self.btn(c, "Open", command).pack(anchor="w", padx=18, pady=(0, 18))
+        else:
+            tk.Label(c, text="soon", bg=p["surface"], fg=p["muted"],
+                     font=self.sub_font).pack(anchor="w", padx=18, pady=(0, 20))
 
     def go(self, view):
         self.quiz = None
@@ -250,7 +318,8 @@ class App(tk.Tk):
         self.data = storage.load_user(name)
         self.data.setdefault("words", {})
         self.data.setdefault("stats", storage.new_user_stats())
-        self.show_dashboard()
+        self.data.setdefault("typing", {"mistakes": {}})
+        self.show_hub()
 
     def save(self):
         storage.save_user(self.profile, self.data)
@@ -465,8 +534,9 @@ class App(tk.Tk):
             return
         word = choose_word(words)
         self.quiz.update({"word": word, "masked": mask_word(word),
-                          "attempts_left": 3, "hint_shown": False,
-                          "index": self.quiz["index"] + 1, "done": False})
+                          "pos": 0, "correct_pos": set(), "errors": 0,
+                          "hint_shown": False, "index": self.quiz["index"] + 1,
+                          "done": False})
         self.data["stats"]["total_questions"] += 1
         self._today()["questions"] += 1
         self.save()
@@ -482,6 +552,7 @@ class App(tk.Tk):
         self.header()
         p = self.pal
         q = self.quiz
+        word = q["word"]
         body = tk.Frame(self.container, bg=p["bg"])
         body.pack(fill="both", expand=True, padx=18, pady=14)
         card = self.card(body)
@@ -491,122 +562,154 @@ class App(tk.Tk):
         top.pack(fill="x", padx=20, pady=(18, 0))
         tk.Label(top, text=f"Question {q['index']} of {q['total']}", bg=p["surface"], fg=p["text"],
                  font=self.bold_font).pack(side="left")
-        self.hearts = tk.Frame(top, bg=p["surface"])
-        self.hearts.pack(side="right")
-        self._draw_hearts()
 
-        tk.Label(card, text="complete the word", bg=p["surface"], fg=p["muted"],
-                 font=self.sub_font).pack(pady=(18, 8))
+        tk.Label(card, text="type the whole word - blanks (_) are the letters to recall",
+                 bg=p["surface"], fg=p["muted"], font=self.sub_font).pack(pady=(16, 10))
 
-        self.tiles = tk.Frame(card, bg=p["surface"])
-        self.tiles.pack(pady=8)
-        self.entries = []
-        for ch in q["masked"]:
-            if ch == "_":
-                e = tk.Entry(self.tiles, width=2, font=self.tile_font, justify="center",
-                             bg=p["surface"], fg=p["primary"], insertbackground=p["primary"],
-                             relief="flat", highlightthickness=2, highlightbackground=p["border"],
-                             highlightcolor=p["primary"])
-                e.pack(side="left", padx=4, ipady=6)
-                e.bind("<KeyRelease>", self._on_type)
-                e.bind("<Return>", lambda ev: self._check())
-                self.entries.append(e)
-            else:
-                tk.Label(self.tiles, text=ch, width=2, font=self.tile_font,
-                         bg=p["tile"], fg=p["text"]).pack(side="left", padx=4, ipady=8)
-        if self.entries:
-            self.entries[0].focus()
+        self.cells_frame = tk.Frame(card, bg=p["surface"])
+        self.cells_frame.pack(pady=6)
+        self.cells = []
+        for _ in range(len(word)):
+            cell = tk.Label(self.cells_frame, width=2, font=self.tile_font,
+                            bg=p["surface"], fg=p["muted"])
+            cell.pack(side="left", padx=4, ipady=8)
+            self.cells.append(cell)
+        self._paint_cells()
 
         self.feedback = tk.Label(card, text="", bg=p["surface"], fg=p["muted"], font=self.bold_font)
-        self.feedback.pack(pady=(14, 2))
+        self.feedback.pack(pady=(16, 2))
         self.hint = tk.Label(card, text="", bg=p["surface"], fg=p["muted"], font=self.sub_font,
                              wraplength=520, justify="center")
         self.hint.pack(pady=(0, 8))
 
         actions = tk.Frame(card, bg=p["surface"])
         actions.pack(pady=14)
-        self.check_btn = self.btn(actions, "Check", self._check)
-        self.check_btn.pack(side="left", padx=4)
-        self.next_btn = self.btn(actions, "Next", self._next_question, kind="ghost")
-        if not q.get("done"):
+        self.next_btn = self.btn(actions, "Next", self._next_question)
+        if q.get("done"):
+            self.next_btn.pack()
+        else:
             self.next_btn.pack_forget()
 
-    def _draw_hearts(self):
-        for w in self.hearts.winfo_children():
-            w.destroy()
-        for i in range(3):
-            color = self.pal["danger"] if i < self.quiz["attempts_left"] else self.pal["border"]
-            tk.Label(self.hearts, text="●", bg=self.pal["surface"], fg=color,
-                     font=self.body_font).pack(side="left", padx=2)
+        self.bind("<Key>", self._on_quiz_key)
+        self.bind("<Return>", self._quiz_enter)
+        self.bind("<Left>", lambda e: self._move_cursor(-1))
+        self.bind("<Right>", lambda e: self._move_cursor(1))
+        self.bind("<BackSpace>", lambda e: self._quiz_backspace())
 
-    def _on_type(self, event):
-        e = event.widget
-        val = "".join(c for c in e.get() if c.isalpha()).lower()[:1]
-        e.delete(0, "end")
-        e.insert(0, val)
-        if val and e in self.entries:
-            i = self.entries.index(e)
-            if i < len(self.entries) - 1:
-                self.entries[i + 1].focus()
+    def _revealed(self, i):
+        return self.quiz["masked"][i] != "_"
 
-    def _build_guess(self):
-        gi = 0
-        out = []
-        for ch in self.quiz["masked"]:
-            if ch == "_":
-                out.append(self.entries[gi].get().strip().lower() or " ")
-                gi += 1
+    def _paint_cells(self):
+        if not getattr(self, "cells", None):
+            return
+        q = self.quiz
+        word = q["word"]
+        p = self.pal
+        for i, cell in enumerate(self.cells):
+            if i in q["correct_pos"]:
+                cell.config(text=word[i], bg=p["tile"], fg=p["text"])
+            elif self._revealed(i):
+                cell.config(text=word[i], bg=p["surface"], fg=p["muted"])
             else:
-                out.append(ch)
-        return "".join(out)
+                cell.config(text="_", bg=p["surface"], fg=p["border"])
+        pos = q["pos"]
+        if pos < len(word) and not q.get("done"):
+            base = word[pos] if (self._revealed(pos) or pos in q["correct_pos"]) else "_"
+            self.cells[pos].config(text=base, bg=p["primary"], fg=p["on_primary"])
 
-    def _check(self):
+    def _move_cursor(self, delta):
+        if self.quiz.get("done"):
+            return "break"
+        self.quiz["pos"] = max(0, min(len(self.quiz["word"]) - 1, self.quiz["pos"] + delta))
+        self._paint_cells()
+        return "break"
+
+    def _quiz_backspace(self):
         q = self.quiz
         if q.get("done"):
+            return "break"
+        if q["pos"] > 0:
+            q["pos"] -= 1
+        q["correct_pos"].discard(q["pos"])
+        self._paint_cells()
+        return "break"
+
+    def _on_quiz_key(self, event):
+        if self.view != "quiz" or self.quiz.get("done"):
+            return "break"
+        ch = event.char
+        if not ch or len(ch) != 1 or not ch.isalpha():
+            return "break"
+        q = self.quiz
+        word = q["word"]
+        pos = q["pos"]
+        if pos >= len(word):
+            return "break"
+        if ch.lower() == word[pos].lower():
+            q["correct_pos"].add(pos)
+            self._flash_cell(pos, self.pal["success"])
+            nxt = pos + 1
+            while nxt < len(word) and nxt in q["correct_pos"]:
+                nxt += 1
+            q["pos"] = nxt
+            self._paint_cells()
+            if len(q["correct_pos"]) >= len(word):
+                self._complete_word()
+        else:
+            q["errors"] += 1
+            self._flash_cell(pos, self.pal["danger"])
+            rec = self.data["words"].get(word)
+            if not q["hint_shown"] and rec and rec.get("meaning"):
+                self.hint.configure(text="Hint: " + rec["meaning"])
+                q["hint_shown"] = True
+        return "break"
+
+    def _flash_cell(self, i, color):
+        if i >= len(self.cells):
             return
-        rec = self.data["words"][q["word"]]
-        guess = self._build_guess()
-        if " " in guess:
-            self.feedback.configure(text="Fill every blank first", fg=self.pal["muted"])
+        try:
+            self.cells[i].config(bg=color, fg="#ffffff")
+        except tk.TclError:
             return
-        rec["attempts"] += 1
-        if guess == q["word"]:
+        self.after(150, self._paint_cells)
+
+    def _complete_word(self):
+        q = self.quiz
+        word = q["word"]
+        clean = q["errors"] == 0
+        rec = self.data["words"].get(word)
+        if rec is not None:
+            rec["attempts"] += 1
+            if clean:
+                rec["remaining"] -= 1
+            else:
+                rec["wrong"] += 1
+        if clean:
             self.data["stats"]["correct_answers"] += 1
             self.quiz["correct"] += 1
             self._today()["correct"] += 1
-            rec["remaining"] -= 1
             msg = "Correct ✓"
-            if rec["remaining"] <= 0:
-                if q["word"] not in self.data["stats"]["mastered_words"]:
-                    self.data["stats"]["mastered_words"].append(q["word"])
-                del self.data["words"][q["word"]]
-                msg = f"Mastered “{q['word']}” 🎉"
-            self.feedback.configure(text=msg, fg=self.pal["success"])
-            self._finish()
         else:
-            rec["wrong"] += 1
-            q["attempts_left"] -= 1
-            self._draw_hearts()
-            if not q["hint_shown"] and rec.get("meaning"):
-                self.hint.configure(text="Hint: " + rec["meaning"])
-                q["hint_shown"] = True
-            if q["attempts_left"] <= 0:
-                self.data["stats"]["wrong_answers"] += 1
-                self.feedback.configure(text=f"The word was: {q['word']}", fg=self.pal["danger"])
-                self._finish()
-            else:
-                self.feedback.configure(text=f"Not quite - {q['attempts_left']} left", fg=self.pal["danger"])
+            self.data["stats"]["wrong_answers"] += 1
+            msg = f"Got it - {q['errors']} slip(s)"
+        if rec is not None and rec["remaining"] <= 0:
+            if word not in self.data["stats"]["mastered_words"]:
+                self.data["stats"]["mastered_words"].append(word)
+            del self.data["words"][word]
+            msg = f"Mastered “{word}” 🎉"
+        q["done"] = True
+        self.feedback.configure(text=msg, fg=self.pal["success"] if clean else self.pal["accent"])
+        self._paint_cells()
+        last = q["index"] >= q["total"] or not self.data["words"]
+        self.next_btn.configure(text="See results" if last else "Next")
+        self.next_btn.pack()
+        self.next_btn.focus()
         self.save()
 
-    def _finish(self):
-        self.quiz["done"] = True
-        for e in self.entries:
-            e.configure(state="disabled")
-        self.check_btn.pack_forget()
-        last = self.quiz["index"] >= self.quiz["total"] or not self.data["words"]
-        self.next_btn.configure(text="See results" if last else "Next")
-        self.next_btn.pack(side="left", padx=4)
-        self.next_btn.focus()
+    def _quiz_enter(self, event=None):
+        if self.quiz and self.quiz.get("done"):
+            self._next_question()
+        return "break"
 
     def _show_summary(self):
         self.view = "quiz"
@@ -732,6 +835,230 @@ class App(tk.Tk):
         c.pack(fill="both", expand=True)
         tk.Label(c, text=message, bg=p["surface"], fg=p["text"], font=self.bold_font,
                  wraplength=520).place(relx=0.5, rely=0.5, anchor="center")
+
+    # ---------- Part 2: typing trainer ----------
+    def _typing_nav(self):
+        return [("New text", self.show_typing, self.view in ("typing", "typing_run", "typing_result")),
+                ("My mistakes", self.show_typing_mistakes, self.view == "typing_mistakes")]
+
+    def show_typing(self):
+        self.view = "typing"
+        self.quiz = None
+        self.clear()
+        self._topbar(self._typing_nav())
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        tk.Label(c, text="Typing trainer", bg=p["surface"], fg=p["text"],
+                 font=self.bold_font).pack(anchor="w", padx=20, pady=(18, 4))
+        tk.Label(c, text="Paste or type a passage, then retype it exactly. The cursor moves only "
+                         "when you press the right key; words you mistype are saved to your list.",
+                 bg=p["surface"], fg=p["muted"], font=self.sub_font,
+                 wraplength=560, justify="left").pack(anchor="w", padx=20)
+        entry = tk.Text(c, height=8, wrap="word", font=self.body_font, bg=p["tile"],
+                        fg=p["text"], insertbackground=p["text"], relief="flat", padx=12, pady=10,
+                        highlightthickness=1, highlightbackground=p["border"], highlightcolor=p["primary"])
+        entry.pack(fill="both", expand=True, padx=20, pady=12)
+        entry.focus()
+
+        def start():
+            text = " ".join(entry.get("1.0", "end").split())
+            if len(text) >= 2:
+                self._typing_start(text)
+
+        self.btn(c, "Start typing", start).pack(anchor="w", padx=20, pady=(0, 18))
+
+    def _typing_start(self, text):
+        self.typing = {"text": text, "pos": 0, "errors": 0, "typed": 0, "start": None,
+                       "word_start": 0, "word_error": False, "session_added": set()}
+        self._typing_render()
+
+    def _typing_render(self):
+        self.view = "typing_run"
+        self.clear()
+        self._topbar(self._typing_nav())
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        self.typing_stats = tk.Label(c, text="0 WPM · 100% · start typing",
+                                     bg=p["surface"], fg=p["muted"], font=self.sub_font)
+        self.typing_stats.pack(anchor="w", padx=20, pady=(16, 8))
+        big = pick_font(self, BODY_FONTS, 16)
+        txt = tk.Text(c, wrap="word", font=big, bg=p["surface"], fg=p["muted"],
+                      relief="flat", padx=16, pady=14, highlightthickness=0, cursor="arrow")
+        txt.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+        txt.insert("1.0", self.typing["text"])
+        txt.tag_configure("done", foreground=p["text"])
+        txt.tag_configure("cursor", background=p["primary"], foreground=p["on_primary"])
+        txt.tag_configure("bad", background=p["danger"], foreground="#ffffff")
+        txt.config(state="disabled")
+        self.typing_widget = txt
+        self._typing_update_tags()
+        self.bind("<Key>", self._on_typing_key)
+        self._blink(True)
+
+    def _blink(self, on):
+        if self.view != "typing_run" or not self.typing_widget:
+            return
+        p = self.pal
+        try:
+            self.typing_widget.tag_configure(
+                "cursor", background=(p["primary"] if on else p["surface"]),
+                foreground=(p["on_primary"] if on else p["muted"]))
+        except tk.TclError:
+            return
+        self._blink_id = self.after(530, lambda: self._blink(not on))
+
+    def _typing_update_tags(self):
+        t = self.typing_widget
+        pos, n = self.typing["pos"], len(self.typing["text"])
+        t.tag_remove("done", "1.0", "end")
+        t.tag_remove("cursor", "1.0", "end")
+        if pos > 0:
+            t.tag_add("done", "1.0", f"1.0+{pos}c")
+        if pos < n:
+            t.tag_add("cursor", f"1.0+{pos}c", f"1.0+{pos + 1}c")
+
+    def _on_typing_key(self, event):
+        if self.view != "typing_run":
+            return
+        ch = event.char
+        if not ch or len(ch) != 1 or ord(ch) < 32:
+            return "break"
+        T = self.typing
+        text, pos = T["text"], T["pos"]
+        if pos >= len(text):
+            return "break"
+        if T["start"] is None:
+            T["start"] = time.time()
+        T["typed"] += 1
+        target = text[pos]
+        if ch == target:
+            T["pos"] = pos + 1
+            self._typing_update_tags()
+            if target == " ":
+                self._record_word(text[T["word_start"]:pos])
+                T["word_start"] = T["pos"]
+                T["word_error"] = False
+            if T["pos"] >= len(text):
+                if target != " ":
+                    self._record_word(text[T["word_start"]:])
+                self._typing_finish()
+                return "break"
+        else:
+            T["errors"] += 1
+            T["word_error"] = True
+            self._flash_bad(pos)
+        self._update_typing_stats()
+        return "break"
+
+    def _flash_bad(self, pos):
+        t = self.typing_widget
+        try:
+            t.tag_add("bad", f"1.0+{pos}c", f"1.0+{pos + 1}c")
+        except tk.TclError:
+            return
+
+        def clear_bad():
+            try:
+                t.tag_remove("bad", f"1.0+{pos}c", f"1.0+{pos + 1}c")
+            except tk.TclError:
+                pass
+
+        self.after(160, clear_bad)
+
+    def _record_word(self, word):
+        w = "".join(c for c in word.strip().lower() if c.isalpha() or c in "'-").strip("'-")
+        if not w:
+            return
+        mistakes = self.data["typing"]["mistakes"]
+        if self.typing["word_error"]:
+            rec = mistakes.setdefault(w, {"correct": 0, "misses": 0})
+            rec["misses"] = rec.get("misses", 0) + 1
+            rec["correct"] = 0
+            self.typing["session_added"].add(w)
+        elif w in mistakes:
+            mistakes[w]["correct"] = mistakes[w].get("correct", 0) + 1
+            if mistakes[w]["correct"] >= TYPING_REMOVE_AFTER:
+                del mistakes[w]
+        self.save()
+
+    def _metrics(self):
+        T = self.typing
+        elapsed = (time.time() - T["start"]) if T["start"] else 0
+        wpm = round((T["pos"] / 5) / (elapsed / 60)) if elapsed > 0 else 0
+        acc = round((T["typed"] - T["errors"]) / T["typed"] * 100) if T["typed"] else 100
+        return wpm, acc, elapsed
+
+    def _update_typing_stats(self):
+        wpm, acc, _ = self._metrics()
+        if self.typing_stats:
+            self.typing_stats.configure(text=f"{wpm} WPM · {acc}% accuracy")
+
+    def _typing_finish(self):
+        self.unbind("<Key>")
+        wpm, acc, elapsed = self._metrics()
+        self.save()
+        self.view = "typing_result"
+        self.clear()
+        self._topbar(self._typing_nav())
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        inner = tk.Frame(c, bg=p["surface"])
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        tk.Label(inner, text="Nice typing!", bg=p["surface"], fg=p["text"],
+                 font=self.h_font).pack(pady=(0, 12))
+        row = tk.Frame(inner, bg=p["surface"])
+        row.pack(pady=(0, 16))
+        for num, label in [(str(wpm), "WPM"), (f"{acc}%", "accuracy"), (f"{int(elapsed)}s", "time")]:
+            cell = tk.Frame(row, bg=p["surface"])
+            cell.pack(side="left", padx=18)
+            tk.Label(cell, text=num, bg=p["surface"], fg=p["text"], font=self.num_font).pack()
+            tk.Label(cell, text=label, bg=p["surface"], fg=p["muted"], font=self.sub_font).pack()
+        added = sorted(self.typing["session_added"])
+        msg = ("No new mistakes - great!" if not added
+               else "Saved to your mistakes: " + ", ".join(added[:8]) + (" ..." if len(added) > 8 else ""))
+        tk.Label(inner, text=msg, bg=p["surface"], fg=p["muted"], font=self.sub_font,
+                 wraplength=460, justify="center").pack(pady=(0, 16))
+        brow = tk.Frame(inner, bg=p["surface"])
+        brow.pack()
+        self.btn(brow, "New text", self.show_typing).pack(side="left", padx=4)
+        self.btn(brow, "My mistakes", self.show_typing_mistakes, kind="ghost").pack(side="left", padx=4)
+
+    def show_typing_mistakes(self):
+        self.view = "typing_mistakes"
+        self.quiz = None
+        self.clear()
+        self._topbar(self._typing_nav())
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        tk.Label(c, text="Words you mistype", bg=p["surface"], fg=p["text"],
+                 font=self.bold_font).pack(anchor="w", padx=20, pady=(18, 4))
+        tk.Label(c, text=f"Type a word correctly {TYPING_REMOVE_AFTER} times (in any text) to clear it.",
+                 bg=p["surface"], fg=p["muted"], font=self.sub_font).pack(anchor="w", padx=20, pady=(0, 10))
+        mistakes = self.data["typing"]["mistakes"]
+        if not mistakes:
+            tk.Label(c, text="No mistakes yet - your typing is clean!", bg=p["surface"],
+                     fg=p["muted"], font=self.sub_font).pack(anchor="w", padx=20, pady=10)
+            return
+        listf = tk.Frame(c, bg=p["surface"])
+        listf.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        for w, rec in sorted(mistakes.items()):
+            r = tk.Frame(listf, bg=p["surface"])
+            r.pack(fill="x", pady=3)
+            tk.Label(r, text=w, bg=p["surface"], fg=p["text"], font=self.body_font).pack(side="left")
+            tk.Label(r, text=f"{rec.get('correct', 0)}/{TYPING_REMOVE_AFTER} cleared",
+                     bg=p["surface"], fg=p["accent"], font=self.sub_font).pack(side="right")
 
 
 if __name__ == "__main__":
