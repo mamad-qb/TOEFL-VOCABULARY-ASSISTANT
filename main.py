@@ -1,8 +1,15 @@
 import random
+from datetime import date
 
 import storage
 import importer
 import dictionary
+
+
+def _today(stats):
+    """Return (and create) today's {questions, correct} history bucket."""
+    return stats.setdefault("history", {}).setdefault(
+        date.today().isoformat(), {"questions": 0, "correct": 0})
 
 
 def printMenu():
@@ -102,6 +109,7 @@ def startQuiz(words, stats):
         word = choose_word(words)
         rec = words[word]
         stats["total_questions"] += 1
+        _today(stats)["questions"] += 1
 
         print(f"\nQuestion {i + 1}")
         print("complete the word:")
@@ -121,6 +129,7 @@ def startQuiz(words, stats):
             if answer == word:
                 print("correct ✅")
                 stats["correct_answers"] += 1
+                _today(stats)["correct"] += 1
                 rec["remaining"] -= 1
                 if rec["remaining"] <= 0:
                     if word not in stats["mastered_words"]:

@@ -11,6 +11,7 @@ def new_user_stats():
         "correct_answers": 0,
         "wrong_answers": 0,
         "mastered_words": [],
+        "history": {},
     }
 
 

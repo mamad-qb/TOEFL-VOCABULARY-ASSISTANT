@@ -7,6 +7,7 @@ Requires Tkinter (system package, e.g. 'sudo apt install python3-tk').
 
 import json
 import os
+from datetime import date, timedelta
 import tkinter as tk
 from tkinter import filedialog, font as tkfont
 
@@ -15,20 +16,56 @@ import importer
 import dictionary
 from main import choose_word, mask_word
 
+HEAD_FONTS = ["Inter", "Poppins", "Montserrat", "Ubuntu", "Cantarell", "Segoe UI", "DejaVu Sans"]
+BODY_FONTS = ["Inter", "Ubuntu", "Cantarell", "Open Sans", "Noto Sans", "Segoe UI", "DejaVu Sans"]
+MONO_FONTS = ["JetBrains Mono", "Fira Code", "Cascadia Code", "DejaVu Sans Mono", "Consolas"]
+
+
+def pick_font(root, prefs, size, weight="normal"):
+    available = set(tkfont.families(root))
+    for fam in prefs:
+        if fam in available:
+            return tkfont.Font(family=fam, size=size, weight=weight)
+    return tkfont.Font(size=size, weight=weight)
+
+
+class RoundedButton(tk.Canvas):
+    """A flat button with soft (rounded) edges, drawn on a canvas."""
+
+    def __init__(self, parent, text, command, font, bg, fg, hover_bg,
+                 radius=16, padx=18, pady=9):
+        super().__init__(parent, highlightthickness=0, bd=0,
+                         bg=parent.cget("bg"), cursor="hand2")
+        self.command = command
+        self._bg, self._hover = bg, hover_bg
+        w = font.measure(text) + padx * 2
+        h = font.metrics("linespace") + pady * 2
+        self.configure(width=w, height=h)
+        self._shape = self._round_rect(1, 1, w - 1, h - 1, radius, fill=bg, outline=bg)
+        self.create_text(w / 2, h / 2, text=text, fill=fg, font=font)
+        self.bind("<Button-1>", lambda e: self.command and self.command())
+        self.bind("<Enter>", lambda e: self.itemconfig(self._shape, fill=self._hover, outline=self._hover))
+        self.bind("<Leave>", lambda e: self.itemconfig(self._shape, fill=self._bg, outline=self._bg))
+
+    def _round_rect(self, x1, y1, x2, y2, r, **kw):
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.create_polygon(pts, smooth=True, **kw)
+
 SETTINGS = os.path.join(storage.DATA_DIR, "settings.json")
 
 PALETTES = {
     "light": {
-        "bg": "#f4f6fc", "surface": "#ffffff", "tile": "#eef0fa",
+        "bg": "#f4f6fc", "surface": "#ffffff", "tile": "#eef0fa", "tile_hover": "#e2e6f6",
         "text": "#14162b", "muted": "#5d6486",
-        "primary": "#6366f1", "on_primary": "#ffffff",
+        "primary": "#6366f1", "primary_hover": "#5457e6", "on_primary": "#ffffff",
         "accent": "#f59e0b", "success": "#0e9f6e", "danger": "#e23b3b",
         "border": "#e1e4f1",
     },
     "dark": {
-        "bg": "#0a0c18", "surface": "#141828", "tile": "#1c2138",
+        "bg": "#0a0c18", "surface": "#141828", "tile": "#1c2138", "tile_hover": "#262c49",
         "text": "#edeffb", "muted": "#9aa1c6",
-        "primary": "#818cf8", "on_primary": "#0a0c18",
+        "primary": "#818cf8", "primary_hover": "#9098fb", "on_primary": "#0a0c18",
         "accent": "#fbbf24", "success": "#34d399", "danger": "#f87171",
         "border": "#262b46",
     },
@@ -70,12 +107,12 @@ class App(tk.Tk):
         self.data = None
         self.quiz = None
 
-        self.h_font = tkfont.Font(family="Segoe UI", size=22, weight="bold")
-        self.sub_font = tkfont.Font(family="Segoe UI", size=11)
-        self.body_font = tkfont.Font(family="Segoe UI", size=12)
-        self.bold_font = tkfont.Font(family="Segoe UI", size=12, weight="bold")
-        self.tile_font = tkfont.Font(family="Consolas", size=22, weight="bold")
-        self.num_font = tkfont.Font(family="Segoe UI", size=26, weight="bold")
+        self.h_font = pick_font(self, HEAD_FONTS, 22, "bold")
+        self.sub_font = pick_font(self, BODY_FONTS, 11)
+        self.body_font = pick_font(self, BODY_FONTS, 12)
+        self.bold_font = pick_font(self, BODY_FONTS, 12, "bold")
+        self.tile_font = pick_font(self, MONO_FONTS, 22, "bold")
+        self.num_font = pick_font(self, HEAD_FONTS, 27, "bold")
 
         self.container = tk.Frame(self)
         self.container.pack(fill="both", expand=True)
@@ -156,15 +193,17 @@ class App(tk.Tk):
                   padx=12, pady=6, cursor="hand2").pack(side="right")
 
         nav = tk.Frame(self.container, bg=p["bg"])
-        nav.pack(fill="x", pady=(10, 0), padx=18)
+        nav.pack(fill="x", pady=(12, 0), padx=18)
         for label, view in [("Home", "dashboard"), ("Practice", "quiz"),
-                            ("Add word", "add"), ("Import", "import")]:
+                            ("Progress", "progress"), ("Add word", "add"),
+                            ("Import", "import")]:
             active = getattr(self, "view", "dashboard") == view
-            tk.Button(nav, text=label, command=lambda v=view: self.go(v),
-                      font=self.sub_font, relief="flat", bd=0, cursor="hand2",
-                      bg=(p["primary"] if active else p["tile"]),
-                      fg=(p["on_primary"] if active else p["text"]),
-                      padx=14, pady=7).pack(side="left", padx=(0, 6))
+            bg = p["primary"] if active else p["tile"]
+            fg = p["on_primary"] if active else p["text"]
+            hover = p["primary_hover"] if active else p["tile_hover"]
+            RoundedButton(nav, label, lambda v=view: self.go(v), self.sub_font,
+                          bg=bg, fg=fg, hover_bg=hover, radius=15,
+                          padx=15, pady=8).pack(side="left", padx=(0, 7))
 
     def go(self, view):
         self.quiz = None
@@ -274,6 +313,101 @@ class App(tk.Tk):
         tk.Frame(c, bg=p["surface"], height=8).pack()
         return c
 
+    # ---------- progress chart ----------
+    def show_progress(self):
+        self.view = "progress"
+        self.clear()
+        self.header()
+        p = self.pal
+        stats = self.data["stats"]
+        hist = stats.get("history", {})
+
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+
+        # summary cards
+        active_days = sum(1 for v in hist.values() if v["questions"] > 0)
+        acc = round(stats["correct_answers"] / stats["total_questions"] * 100) if stats["total_questions"] else 0
+        best = max((v["questions"] for v in hist.values()), default=0)
+        srow = tk.Frame(body, bg=p["bg"])
+        srow.pack(fill="x", pady=(0, 14))
+        for num, label in [(str(active_days), "Active days"), (f"{acc}%", "Overall accuracy"),
+                           (str(best), "Best day (words)")]:
+            c = self.card(srow)
+            c.pack(side="left", expand=True, fill="both", padx=4)
+            tk.Label(c, text=num, bg=p["surface"], fg=p["text"], font=self.num_font).pack(anchor="w", padx=16, pady=(12, 0))
+            tk.Label(c, text=label, bg=p["surface"], fg=p["muted"], font=self.sub_font).pack(anchor="w", padx=16, pady=(0, 12))
+
+        chart = self.card(body)
+        chart.pack(fill="both", expand=True)
+        head = tk.Frame(chart, bg=p["surface"])
+        head.pack(fill="x", padx=18, pady=(16, 0))
+        tk.Label(head, text="Last 14 days", bg=p["surface"], fg=p["text"],
+                 font=self.bold_font).pack(side="left")
+        legend = tk.Frame(head, bg=p["surface"])
+        legend.pack(side="right")
+        tk.Label(legend, text="■ words", bg=p["surface"], fg=p["primary"], font=self.sub_font).pack(side="left", padx=(0, 10))
+        tk.Label(legend, text="● success %", bg=p["surface"], fg=p["accent"], font=self.sub_font).pack(side="left")
+
+        days = [date.today() - timedelta(days=i) for i in range(13, -1, -1)]
+        series = [(d, hist.get(d.isoformat(), {"questions": 0, "correct": 0})) for d in days]
+
+        canvas = tk.Canvas(chart, bg=p["surface"], highlightthickness=0, height=300)
+        canvas.pack(fill="both", expand=True, padx=12, pady=12)
+        canvas.bind("<Configure>", lambda e: self._draw_chart(canvas, series))
+
+    def _draw_chart(self, canvas, series):
+        p = self.pal
+        canvas.delete("all")
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        if w < 10:
+            return
+        ml, mr, mt, mb = 38, 40, 14, 34
+        plot_w, plot_h = w - ml - mr, h - mt - mb
+        x0, y0 = ml, mt
+
+        if not any(v["questions"] for _, v in series):
+            canvas.create_text(w / 2, h / 2, text="No practice yet - take a quiz to see your progress",
+                               fill=p["muted"], font=self.sub_font)
+            return
+
+        max_q = max(max((v["questions"] for _, v in series), default=1), 1)
+
+        # horizontal gridlines + percent axis (right) and question axis (left)
+        for frac in (0, 0.5, 1.0):
+            gy = y0 + plot_h * (1 - frac)
+            canvas.create_line(x0, gy, x0 + plot_w, gy, fill=p["border"])
+            canvas.create_text(x0 - 8, gy, text=str(round(max_q * frac)), fill=p["muted"],
+                               font=self.sub_font, anchor="e")
+            canvas.create_text(x0 + plot_w + 8, gy, text=f"{int(frac * 100)}%", fill=p["accent"],
+                               font=self.sub_font, anchor="w")
+
+        n = len(series)
+        slot = plot_w / n
+        bw = slot * 0.5
+        points = []
+        for i, (d, v) in enumerate(series):
+            cx = x0 + slot * (i + 0.5)
+            # usage bar
+            bh = plot_h * (v["questions"] / max_q)
+            if bh > 0:
+                canvas.create_rectangle(cx - bw / 2, y0 + plot_h - bh, cx + bw / 2, y0 + plot_h,
+                                        fill=p["primary"], outline=p["primary"])
+            # success-rate point (0-100%)
+            if v["questions"]:
+                rate = v["correct"] / v["questions"]
+                points.append((cx, y0 + plot_h * (1 - rate)))
+            # x labels (day-of-month), every other to avoid crowding
+            if i % 2 == 0:
+                canvas.create_text(cx, y0 + plot_h + 14, text=d.strftime("%d"),
+                                   fill=p["muted"], font=self.sub_font)
+
+        if len(points) > 1:
+            flat = [c for pt in points for c in pt]
+            canvas.create_line(*flat, fill=p["accent"], width=2, smooth=True)
+        for cx, cy in points:
+            canvas.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill=p["accent"], outline=p["surface"])
+
     # ---------- quiz ----------
     def show_quiz(self):
         self.view = "quiz"
@@ -334,8 +468,14 @@ class App(tk.Tk):
                           "attempts_left": 3, "hint_shown": False,
                           "index": self.quiz["index"] + 1, "done": False})
         self.data["stats"]["total_questions"] += 1
+        self._today()["questions"] += 1
         self.save()
         self._render_question()
+
+    def _today(self):
+        """Return (and create) today's {questions, correct} history bucket."""
+        return self.data["stats"].setdefault("history", {}).setdefault(
+            date.today().isoformat(), {"questions": 0, "correct": 0})
 
     def _render_question(self):
         self.clear()
@@ -433,6 +573,7 @@ class App(tk.Tk):
         if guess == q["word"]:
             self.data["stats"]["correct_answers"] += 1
             self.quiz["correct"] += 1
+            self._today()["correct"] += 1
             rec["remaining"] -= 1
             msg = "Correct ✓"
             if rec["remaining"] <= 0:
