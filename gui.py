@@ -7,6 +7,7 @@ Requires Tkinter (system package, e.g. 'sudo apt install python3-tk').
 
 import json
 import os
+import random
 import time
 from datetime import date, timedelta
 import tkinter as tk
@@ -15,7 +16,10 @@ from tkinter import filedialog, font as tkfont
 import storage
 import importer
 import dictionary
+import games_data as gdata
 from main import choose_word, mask_word
+
+GAME_ROUNDS = 6
 
 HEAD_FONTS = ["Inter", "Poppins", "Montserrat", "Ubuntu", "Cantarell", "Segoe UI", "DejaVu Sans"]
 BODY_FONTS = ["Inter", "Ubuntu", "Cantarell", "Open Sans", "Noto Sans", "Segoe UI", "DejaVu Sans"]
@@ -145,6 +149,12 @@ class App(tk.Tk):
             self._typing_render()
         elif self.view == "typing_result":
             self.show_typing()
+        elif self.view == "game_setup":
+            self._show_difficulty(self.game["key"])
+        elif self.view == "game_play":
+            self._render_game()
+        elif self.view == "game_over":
+            self._render_game_over()
         else:
             getattr(self, "show_" + self.view)()
 
@@ -157,7 +167,8 @@ class App(tk.Tk):
             self._render_question()
 
     def clear(self):
-        self.unbind("<Key>")
+        for seq in ("<Key>", "<Return>", "<Left>", "<Right>", "<BackSpace>"):
+            self.unbind(seq)
         if self._blink_id:
             self.after_cancel(self._blink_id)
             self._blink_id = None
@@ -245,33 +256,35 @@ class App(tk.Tk):
                  fg=p["muted"], font=self.sub_font).pack(anchor="w", pady=(2, 18))
         cards = tk.Frame(wrap, bg=p["bg"])
         cards.pack(fill="both", expand=True)
-        self._hub_card(cards, "Aa", "TOEFL Speller",
-                       "Fill-in-the-blank spelling drill with smart repetition and progress charts.",
-                       self.show_dashboard)
-        self._hub_card(cards, "[ ]", "Typing Trainer",
-                       "Type along a passage to build speed. Words you mistype are saved until you master them.",
-                       self.show_typing)
-        self._hub_card(cards, "✦", "Coming soon",
-                       "A third module - to be designed.", None)
+        cards.columnconfigure((0, 1), weight=1, uniform="hub")
+        cards.rowconfigure((0, 1), weight=1, uniform="hub")
+        specs = [
+            ("Aa", "TOEFL Speller", "Fill-in-the-blank spelling drill with smart repetition and progress charts.", self.show_dashboard),
+            ("[ ]", "Typing Trainer", "Type along a passage to build speed; mistyped words are saved until mastered.", self.show_typing),
+            ("★", "Word Games", "Four fun games for TOEFL vocabulary, collocations and connectors.", self.show_games),
+            ("✦", "Coming soon", "A fourth module - to be designed.", None),
+        ]
+        for i, (icon, title, desc, cmd) in enumerate(specs):
+            self._hub_card(cards, icon, title, desc, cmd, i // 2, i % 2)
 
-    def _hub_card(self, parent, icon, title, desc, command):
+    def _hub_card(self, parent, icon, title, desc, command, row, col):
         p = self.pal
         enabled = command is not None
         c = tk.Frame(parent, bg=p["surface"], highlightthickness=1,
                      highlightbackground=p["border"])
-        c.pack(side="left", expand=True, fill="both", padx=6)
+        c.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
         badge = tk.Label(c, text=f" {icon} ", bg=p["primary"] if enabled else p["tile"],
-                         fg=p["on_primary"] if enabled else p["muted"], font=self.h_font)
-        badge.pack(anchor="w", padx=18, pady=(20, 10))
+                         fg=p["on_primary"] if enabled else p["muted"], font=self.bold_font)
+        badge.pack(anchor="w", padx=18, pady=(18, 8))
         tk.Label(c, text=title, bg=p["surface"], fg=p["text"] if enabled else p["muted"],
                  font=self.bold_font).pack(anchor="w", padx=18)
         tk.Label(c, text=desc, bg=p["surface"], fg=p["muted"], font=self.sub_font,
-                 wraplength=200, justify="left").pack(anchor="w", padx=18, pady=(6, 16))
+                 wraplength=300, justify="left").pack(anchor="w", padx=18, pady=(6, 12))
         if enabled:
-            self.btn(c, "Open", command).pack(anchor="w", padx=18, pady=(0, 18))
+            self.btn(c, "Open", command).pack(anchor="w", padx=18, pady=(0, 16))
         else:
             tk.Label(c, text="soon", bg=p["surface"], fg=p["muted"],
-                     font=self.sub_font).pack(anchor="w", padx=18, pady=(0, 20))
+                     font=self.sub_font).pack(anchor="w", padx=18, pady=(0, 18))
 
     def go(self, view):
         self.quiz = None
@@ -1059,6 +1072,310 @@ class App(tk.Tk):
             tk.Label(r, text=w, bg=p["surface"], fg=p["text"], font=self.body_font).pack(side="left")
             tk.Label(r, text=f"{rec.get('correct', 0)}/{TYPING_REMOVE_AFTER} cleared",
                      bg=p["surface"], fg=p["accent"], font=self.sub_font).pack(side="right")
+
+
+    # ---------- Part 3: word games ----------
+    GAMES = [
+        ("collocation", "Collocation Constellation", "Pick the words that pair with a target word."),
+        ("paraphrase", "Paraphrase Duel", "Match the academic word to its meaning."),
+        ("bridge", "Bridge the Idea", "Choose the connector that links two sentences."),
+        ("define", "Define & Defend", "Describe a word without using it."),
+    ]
+
+    def _games_nav(self):
+        return [("Games", self.show_games, self.view in ("games", "game_setup", "game_play", "game_over"))]
+
+    def show_games(self):
+        self.view = "games"
+        self.quiz = None
+        self.clear()
+        self._topbar(self._games_nav())
+        p = self.pal
+        wrap = tk.Frame(self.container, bg=p["bg"])
+        wrap.pack(fill="both", expand=True, padx=18, pady=16)
+        tk.Label(wrap, text="Word Games", bg=p["bg"], fg=p["text"], font=self.h_font).pack(anchor="w")
+        tk.Label(wrap, text="Learn and activate TOEFL vocabulary while having fun.",
+                 bg=p["bg"], fg=p["muted"], font=self.sub_font).pack(anchor="w", pady=(2, 16))
+        grid = tk.Frame(wrap, bg=p["bg"])
+        grid.pack(fill="both", expand=True)
+        grid.columnconfigure((0, 1), weight=1, uniform="g")
+        grid.rowconfigure((0, 1), weight=1, uniform="g")
+        for i, (key, title, desc) in enumerate(self.GAMES):
+            c = tk.Frame(grid, bg=p["surface"], highlightthickness=1, highlightbackground=p["border"])
+            c.grid(row=i // 2, column=i % 2, sticky="nsew", padx=6, pady=6)
+            tk.Label(c, text=title, bg=p["surface"], fg=p["text"], font=self.bold_font).pack(anchor="w", padx=18, pady=(18, 4))
+            tk.Label(c, text=desc, bg=p["surface"], fg=p["muted"], font=self.sub_font,
+                     wraplength=300, justify="left").pack(anchor="w", padx=18)
+            self.btn(c, "Play", lambda k=key: self._show_difficulty(k)).pack(anchor="w", padx=18, pady=16)
+
+    def _show_difficulty(self, key):
+        self.view = "game_setup"
+        self.game = {"key": key}
+        self.clear()
+        self._topbar(self._games_nav())
+        p = self.pal
+        title = next(t for k, t, _ in self.GAMES if k == key)
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        tk.Label(c, text=title, bg=p["surface"], fg=p["text"], font=self.h_font).pack(pady=(28, 4))
+        tk.Label(c, text="Choose a difficulty", bg=p["surface"], fg=p["muted"],
+                 font=self.sub_font).pack(pady=(0, 18))
+        row = tk.Frame(c, bg=p["surface"])
+        row.pack()
+        for level in ("easy", "medium", "hard", "random"):
+            kind = "primary" if level != "random" else "ghost"
+            self.btn(row, level.capitalize(), lambda lv=level: self.start_game(key, lv),
+                     kind=kind).pack(side="left", padx=5)
+
+    def start_game(self, key, difficulty):
+        if key in ("collocation", "bridge"):
+            src = gdata.COLLOCATIONS if key == "collocation" else gdata.BRIDGES
+            pool = gdata.by_difficulty(src, difficulty)[:]
+            random.shuffle(pool)
+        else:
+            pool = gdata.pick_words(difficulty, GAME_ROUNDS)
+        self.game = {"key": key, "difficulty": difficulty, "round": 0,
+                     "total": min(GAME_ROUNDS, len(pool)) or 1, "score": 0, "pool": pool}
+        self.view = "game_play"
+        self._next_round()
+
+    def _next_round(self):
+        g = self.game
+        if g["round"] >= g["total"] or g["round"] >= len(g["pool"]):
+            self._render_game_over()
+            return
+        item = g["pool"][g["round"]]
+        g["data"] = self._build_round(g["key"], item, g["difficulty"])
+        g["answered"] = False
+        g["round"] += 1
+        self._render_game()
+
+    def _build_round(self, key, item, diff):
+        if key == "collocation":
+            chips = item["good"] + item["bad"]
+            random.shuffle(chips)
+            return {"word": item["word"], "good": set(item["good"]), "chips": chips, "selected": set()}
+        if key == "bridge":
+            opts = item["options"][:]
+            random.shuffle(opts)
+            return {"a": item["a"], "b": item["b"], "answer": item["answer"], "options": opts}
+        if key == "paraphrase":
+            answer = item["word"]
+            distractors = [w["word"] for w in gdata.pick_words(diff, 8) if w["word"] != answer][:3]
+            opts = distractors + [answer]
+            random.shuffle(opts)
+            return {"definition": item["definition"], "answer": answer, "options": opts}
+        # define
+        return {"word": item["word"], "definition": item["definition"], "pos": item.get("pos", "")}
+
+    def _render_game(self):
+        g = self.game
+        self.clear()
+        self._topbar(self._games_nav())
+        p = self.pal
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        card = self.card(body)
+        card.pack(fill="both", expand=True)
+        top = tk.Frame(card, bg=p["surface"])
+        top.pack(fill="x", padx=20, pady=(16, 0))
+        tk.Label(top, text=f"Round {g['round']} of {g['total']}", bg=p["surface"], fg=p["text"],
+                 font=self.bold_font).pack(side="left")
+        tk.Label(top, text=f"Score {g['score']}", bg=p["surface"], fg=p["primary"],
+                 font=self.bold_font).pack(side="right")
+
+        content = tk.Frame(card, bg=p["surface"])
+        content.pack(fill="both", expand=True, padx=20, pady=10)
+        getattr(self, "_render_" + g["key"])(content)
+
+        self.game_feedback = tk.Label(card, text="", bg=p["surface"], fg=p["muted"],
+                                      font=self.bold_font, wraplength=560)
+        self.game_feedback.pack(pady=(4, 2))
+        self.game_next = self.btn(card, "Next", self._next_round)
+        if g.get("answered"):
+            self.game_next.pack(pady=(4, 14))
+        else:
+            self.game_next.pack_forget()
+        self.bind("<Return>", lambda e: self._next_round() if self.game.get("answered") else None)
+
+    def _after_answer(self, text, color):
+        g = self.game
+        g["answered"] = True
+        self.game_feedback.configure(text=text, fg=color)
+        self.game_next.configure(text="See results" if g["round"] >= g["total"] else "Next")
+        self.game_next.pack(pady=(4, 14))
+        self.game_next.focus()
+
+    def _option_button(self, parent, text, command):
+        p = self.pal
+        return tk.Button(parent, text=text, command=command, font=self.body_font,
+                         bg=p["tile"], fg=p["text"], activebackground=p["tile_hover"],
+                         relief="flat", bd=0, padx=16, pady=10, cursor="hand2", wraplength=260)
+
+    # --- Collocation Constellation ---
+    def _render_collocation(self, frame):
+        p = self.pal
+        d = self.game["data"]
+        tk.Label(frame, text=d["word"], bg=p["surface"], fg=p["primary"],
+                 font=self.h_font).pack(pady=(10, 2))
+        tk.Label(frame, text="click every word that naturally goes with it",
+                 bg=p["surface"], fg=p["muted"], font=self.sub_font).pack(pady=(0, 14))
+        chips = tk.Frame(frame, bg=p["surface"])
+        chips.pack()
+        self.coll_chips = {}
+        for i, w in enumerate(d["chips"]):
+            lab = tk.Label(chips, text=w, bg=p["tile"], fg=p["text"], font=self.body_font,
+                           padx=14, pady=8, cursor="hand2")
+            lab.grid(row=i // 4, column=i % 4, padx=6, pady=6)
+            lab.bind("<Button-1>", lambda e, word=w: self._coll_toggle(word))
+            self.coll_chips[w] = lab
+        self.btn(frame, "Check", self._coll_check).pack(pady=16)
+
+    def _coll_toggle(self, word):
+        g = self.game
+        if g.get("answered"):
+            return
+        sel = g["data"]["selected"]
+        p = self.pal
+        if word in sel:
+            sel.discard(word)
+            self.coll_chips[word].config(bg=p["tile"], fg=p["text"])
+        else:
+            sel.add(word)
+            self.coll_chips[word].config(bg=p["primary"], fg=p["on_primary"])
+
+    def _coll_check(self):
+        g = self.game
+        if g.get("answered"):
+            return
+        d = g["data"]
+        p = self.pal
+        correct = d["selected"] & d["good"]
+        for w, lab in self.coll_chips.items():
+            if w in d["good"]:
+                lab.config(bg=p["success"], fg="#ffffff")
+            elif w in d["selected"]:
+                lab.config(bg=p["danger"], fg="#ffffff")
+        g["score"] += len(correct)
+        wrong = len(d["selected"] - d["good"])
+        self._after_answer(f"{len(correct)}/{len(d['good'])} collocations"
+                           + (f"  ·  {wrong} wrong" if wrong else ""),
+                           p["success"] if not wrong and len(correct) == len(d["good"]) else p["accent"])
+
+    # --- Paraphrase Duel ---
+    def _render_paraphrase(self, frame):
+        p = self.pal
+        d = self.game["data"]
+        tk.Label(frame, text="Which word means:", bg=p["surface"], fg=p["muted"],
+                 font=self.sub_font).pack(pady=(8, 4))
+        tk.Label(frame, text=d["definition"], bg=p["surface"], fg=p["text"], font=self.bold_font,
+                 wraplength=520, justify="center").pack(pady=(0, 16))
+        self.opt_btns = {}
+        for w in d["options"]:
+            b = self._option_button(frame, w, lambda word=w: self._para_answer(word))
+            b.pack(fill="x", pady=4)
+            self.opt_btns[w] = b
+
+    def _para_answer(self, choice):
+        g = self.game
+        if g.get("answered"):
+            return
+        d = g["data"]
+        p = self.pal
+        self.opt_btns[d["answer"]].config(bg=p["success"], fg="#ffffff")
+        if choice == d["answer"]:
+            g["score"] += 1
+            self._after_answer("Correct!", p["success"])
+        else:
+            self.opt_btns[choice].config(bg=p["danger"], fg="#ffffff")
+            self._after_answer(f"It was: {d['answer']}", p["danger"])
+
+    # --- Bridge the Idea ---
+    def _render_bridge(self, frame):
+        p = self.pal
+        d = self.game["data"]
+        tk.Label(frame, text=d["a"], bg=p["surface"], fg=p["text"], font=self.body_font,
+                 wraplength=520, justify="left").pack(anchor="w", pady=(8, 6))
+        tk.Label(frame, text=d["b"], bg=p["surface"], fg=p["muted"], font=self.body_font,
+                 wraplength=520, justify="left").pack(anchor="w", pady=(0, 14))
+        self.opt_btns = {}
+        row = tk.Frame(frame, bg=p["surface"])
+        row.pack()
+        for i, w in enumerate(d["options"]):
+            b = self._option_button(row, w, lambda word=w: self._bridge_answer(word))
+            b.grid(row=i // 2, column=i % 2, padx=5, pady=5, sticky="ew")
+            self.opt_btns[w] = b
+
+    def _bridge_answer(self, choice):
+        g = self.game
+        if g.get("answered"):
+            return
+        d = g["data"]
+        p = self.pal
+        self.opt_btns[d["answer"]].config(bg=p["success"], fg="#ffffff")
+        if choice == d["answer"]:
+            g["score"] += 1
+            self._after_answer(f"Correct!  {d['a']} {d['answer'].lower()}, {d['b'].replace('___ ', '')}", p["success"])
+        else:
+            self.opt_btns[choice].config(bg=p["danger"], fg="#ffffff")
+            self._after_answer(f"It was: {d['answer']}", p["danger"])
+
+    # --- Define & Defend ---
+    def _render_define(self, frame):
+        p = self.pal
+        d = self.game["data"]
+        tk.Label(frame, text="Describe this word without using it:", bg=p["surface"],
+                 fg=p["muted"], font=self.sub_font).pack(pady=(8, 4))
+        tk.Label(frame, text=d["word"], bg=p["surface"], fg=p["primary"],
+                 font=self.h_font).pack(pady=(0, 12))
+        self.define_entry = tk.Text(frame, height=3, wrap="word", font=self.body_font,
+                                    bg=p["tile"], fg=p["text"], insertbackground=p["text"],
+                                    relief="flat", padx=12, pady=10, highlightthickness=1,
+                                    highlightbackground=p["border"], highlightcolor=p["primary"])
+        self.define_entry.pack(fill="x")
+        self.define_entry.focus()
+        self.btn(frame, "Submit", self._define_submit).pack(pady=12)
+
+    def _define_submit(self):
+        g = self.game
+        if g.get("answered"):
+            return
+        d = g["data"]
+        p = self.pal
+        text = self.define_entry.get("1.0", "end").strip().lower()
+        word = d["word"].lower()
+        stem = word[:5]
+        if word in text or (len(stem) >= 4 and stem in text):
+            self.game_feedback.configure(text="You used the word (or its root)! Try another way.", fg=p["danger"])
+            return
+        if len(text.split()) < 5:
+            self.game_feedback.configure(text="Add a bit more detail (at least 5 words).", fg=p["muted"])
+            return
+        g["score"] += 1
+        self.define_entry.config(state="disabled")
+        self._after_answer(f"Nice circumlocution! Dictionary: {d['definition']}", p["success"])
+
+    def _render_game_over(self):
+        self.view = "game_over"
+        self.clear()
+        self._topbar(self._games_nav())
+        p = self.pal
+        g = self.game
+        body = tk.Frame(self.container, bg=p["bg"])
+        body.pack(fill="both", expand=True, padx=18, pady=14)
+        c = self.card(body)
+        c.pack(fill="both", expand=True)
+        inner = tk.Frame(c, bg=p["surface"])
+        inner.place(relx=0.5, rely=0.5, anchor="center")
+        tk.Label(inner, text="Game over 🎉", bg=p["surface"], fg=p["text"], font=self.h_font).pack(pady=(0, 8))
+        tk.Label(inner, text=f"Score: {g['score']}  ·  {g['round']} rounds  ·  {g['difficulty']}",
+                 bg=p["surface"], fg=p["muted"], font=self.body_font).pack(pady=(0, 18))
+        row = tk.Frame(inner, bg=p["surface"])
+        row.pack()
+        self.btn(row, "Play again", lambda: self.start_game(g["key"], g["difficulty"])).pack(side="left", padx=4)
+        self.btn(row, "Games menu", self.show_games, kind="ghost").pack(side="left", padx=4)
 
 
 if __name__ == "__main__":
