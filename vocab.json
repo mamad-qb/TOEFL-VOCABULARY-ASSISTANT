@@ -1,0 +1,32 @@
+{
+    "completely": {
+        "repetition": 1,
+        "ease": 2.5,
+        "next_show": 0
+    },
+    "backpain": {
+        "repetition": 4,
+        "ease": 2.5,
+        "next_show": 0
+    },
+    "most": {
+        "repetition": 2,
+        "ease": 2.5,
+        "next_show": 0
+    },
+    "ashkan": {
+        "repetition": 4,
+        "ease": 2.5,
+        "next_show": 0
+    },
+    "advanced": {
+        "repetition": 3,
+        "ease": 2.5,
+        "next_show": 0
+    },
+    "window": {
+        "repetition": 4,
+        "ease": 2.5,
+        "next_show": 0
+    }
+}

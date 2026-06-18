@@ -1,0 +1,14 @@
+{
+    "total_runs": 9,
+    "total_questions": 18,
+    "correct_answers": 10,
+    "wrong_answers": 2,
+    "mastered_words": [
+        "decimal"
+    ],
+    "mistakes": {
+        "ali": 12,
+        "completely": 9,
+        "decimal": 5
+    }
+}
