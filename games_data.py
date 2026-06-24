@@ -2,17 +2,25 @@
 
 - Word bank (games/wordbank.json) is built from the TOEFL sources by
   build_wordbank.py and is the same for every user.
-- COLLOCATIONS and BRIDGES are original authored sets for the two games that
-  need curated language data.
+- COLLOCATIONS and BRIDGES are generated from curated building blocks
+  (collocation families and connector/sentence relations) so every answer is
+  correct while the pools stay large (400+ each).
 """
 
 import json
 import os
+import sys
 import random
 
-WORDBANK = os.path.join(os.path.dirname(__file__), "games", "wordbank.json")
+def _base():
+    if getattr(sys, "frozen", False):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+WORDBANK = os.path.join(_base(), "games", "wordbank.json")
 
 _cache = None
+_diffmap = None
 
 
 def load_wordbank():
@@ -22,11 +30,7 @@ def load_wordbank():
     if _cache is not None:
         return _cache
     out = {"easy": [], "medium": [], "hard": []}
-    try:
-        data = json.load(open(WORDBANK, encoding="utf-8"))["words"]
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
-        data = []
-    for e in data:
+    for e in _raw_words():
         w = e.get("word", "")
         if (e.get("definition") and " " not in w and "-" not in w
                 and len(w) >= 4 and e.get("difficulty") in out):
@@ -35,8 +39,25 @@ def load_wordbank():
     return out
 
 
+def _raw_words():
+    try:
+        return json.load(open(WORDBANK, encoding="utf-8"))["words"]
+    except (FileNotFoundError, json.JSONDecodeError, KeyError):
+        return []
+
+
+def _difficulty_of(word):
+    """Difficulty for a word: from the word bank if present, else by length."""
+    global _diffmap
+    if _diffmap is None:
+        _diffmap = {e["word"]: e["difficulty"] for e in _raw_words()}
+    if word in _diffmap:
+        return _diffmap[word]
+    n = len(word)
+    return "easy" if n <= 5 else ("medium" if n <= 8 else "hard")
+
+
 def pick_words(difficulty, n):
-    """n word entries at the chosen difficulty ('random' mixes all)."""
     wb = load_wordbank()
     pool = wb[difficulty] if difficulty in wb else (wb["easy"] + wb["medium"] + wb["hard"])
     if len(pool) < n:
@@ -49,112 +70,246 @@ def by_difficulty(items, difficulty):
     return pool or list(items)
 
 
-# ----- Collocation Constellation: correct partners + plausible distractors -----
-COLLOCATIONS = [
-    {"word": "decision", "good": ["make", "reach", "tough", "final"], "bad": ["do", "build", "drive"], "difficulty": "easy"},
-    {"word": "research", "good": ["conduct", "carry out", "findings", "fund"], "bad": ["make", "cook", "drive"], "difficulty": "medium"},
-    {"word": "attention", "good": ["pay", "draw", "undivided", "grab"], "bad": ["make", "do", "open"], "difficulty": "easy"},
-    {"word": "progress", "good": ["make", "rapid", "steady", "monitor"], "bad": ["do", "cook", "throw"], "difficulty": "easy"},
-    {"word": "conclusion", "good": ["draw", "reach", "foregone", "logical"], "bad": ["make", "build", "open"], "difficulty": "medium"},
-    {"word": "impact", "good": ["have", "significant", "lasting", "minimize"], "bad": ["do", "say", "drive"], "difficulty": "medium"},
-    {"word": "argument", "good": ["make", "compelling", "counter", "support"], "bad": ["do", "cook", "drive"], "difficulty": "medium"},
-    {"word": "evidence", "good": ["provide", "compelling", "anecdotal", "gather"], "bad": ["make", "do", "open"], "difficulty": "hard"},
-    {"word": "risk", "good": ["pose", "take", "potential", "mitigate"], "bad": ["make", "do", "cook"], "difficulty": "medium"},
-    {"word": "role", "good": ["play", "crucial", "pivotal", "assume"], "bad": ["do", "make", "drive"], "difficulty": "medium"},
-    {"word": "demand", "good": ["meet", "growing", "high", "satisfy"], "bad": ["do", "cook", "open"], "difficulty": "easy"},
-    {"word": "criteria", "good": ["meet", "strict", "set", "satisfy"], "bad": ["make", "drive", "cook"], "difficulty": "hard"},
-    {"word": "consensus", "good": ["reach", "broad", "build", "emerging"], "bad": ["make", "do", "throw"], "difficulty": "hard"},
-    {"word": "hypothesis", "good": ["test", "formulate", "support", "reject"], "bad": ["make", "cook", "drive"], "difficulty": "hard"},
-    {"word": "solution", "good": ["find", "viable", "propose", "lasting"], "bad": ["do", "cook", "open"], "difficulty": "easy"},
-    {"word": "factor", "good": ["key", "contributing", "decisive", "consider"], "bad": ["do", "cook", "drive"], "difficulty": "medium"},
-    {"word": "mistake", "good": ["make", "careless", "common", "avoid"], "bad": ["cook", "drive", "build"], "difficulty": "easy"},
-    {"word": "question", "good": ["ask", "raise", "answer", "tricky"], "bad": ["cook", "drive", "build"], "difficulty": "easy"},
-    {"word": "money", "good": ["save", "spend", "earn", "waste"], "bad": ["cook", "drive", "paint"], "difficulty": "easy"},
-    {"word": "noise", "good": ["make", "loud", "background", "reduce"], "bad": ["cook", "drive", "paint"], "difficulty": "easy"},
-    {"word": "time", "good": ["spend", "waste", "save", "run out of"], "bad": ["cook", "paint", "build"], "difficulty": "easy"},
-    {"word": "rule", "good": ["follow", "break", "strict", "set"], "bad": ["cook", "drive", "paint"], "difficulty": "easy"},
-    {"word": "goal", "good": ["achieve", "set", "reach", "ambitious"], "bad": ["cook", "drive", "paint"], "difficulty": "easy"},
-    {"word": "responsibility", "good": ["take", "accept", "shoulder", "share"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "problem", "good": ["solve", "pose", "tackle", "serious"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "opportunity", "good": ["seize", "miss", "golden", "provide"], "bad": ["cook", "drive", "build"], "difficulty": "medium"},
-    {"word": "influence", "good": ["exert", "strong", "considerable", "undue"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "interest", "good": ["express", "keen", "vested", "spark"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "standard", "good": ["meet", "high", "set", "raise"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "debate", "good": ["spark", "heated", "ongoing", "fuel"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "support", "good": ["lend", "widespread", "offer", "gain"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "view", "good": ["express", "hold", "widely held", "share"], "bad": ["cook", "drive", "build"], "difficulty": "medium"},
-    {"word": "effort", "good": ["make", "considerable", "concerted", "worthwhile"], "bad": ["cook", "drive", "paint"], "difficulty": "medium"},
-    {"word": "scrutiny", "good": ["close", "intense", "come under", "public"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "implications", "good": ["far-reaching", "consider", "profound", "explore"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "precedent", "good": ["set", "establish", "legal", "follow"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "correlation", "good": ["strong", "establish", "positive", "weak"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "assumption", "good": ["make", "underlying", "challenge", "false"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "constraint", "good": ["impose", "budget", "severe", "time"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "threshold", "good": ["reach", "exceed", "pain", "lower"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "paradigm", "good": ["shift", "dominant", "new", "established"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "discourse", "good": ["public", "academic", "political", "dominant"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-    {"word": "variable", "good": ["dependent", "independent", "key", "control"], "bad": ["cook", "drive", "paint"], "difficulty": "hard"},
-]
+# =========================================================================
+# Collocation Constellation - curated families (head word -> collocates)
+# =========================================================================
+VERB_COLL = {
+    "make": ["decision", "mistake", "progress", "effort", "contribution", "choice", "suggestion", "promise", "profit", "discovery", "impression", "difference", "attempt", "assumption", "statement", "plan", "complaint", "recovery"],
+    "take": ["responsibility", "action", "advantage", "control", "risk", "measures", "account", "part", "charge", "notice", "steps", "initiative", "precautions", "turns", "offence"],
+    "conduct": ["research", "survey", "study", "experiment", "investigation", "interview", "analysis", "inquiry", "review", "assessment", "examination"],
+    "draw": ["conclusion", "attention", "comparison", "distinction", "analogy", "parallel", "criticism", "support"],
+    "reach": ["conclusion", "agreement", "decision", "consensus", "compromise", "settlement", "target", "peak", "audience"],
+    "pose": ["risk", "threat", "question", "problem", "challenge", "danger"],
+    "meet": ["demand", "criteria", "deadline", "target", "need", "expectation", "standard", "requirement", "challenge", "goal"],
+    "raise": ["question", "awareness", "concern", "issue", "money", "funds", "standard", "doubt", "objection", "expectation"],
+    "provide": ["evidence", "support", "information", "service", "opportunity", "insight", "framework", "assistance", "access", "funding"],
+    "gain": ["access", "experience", "insight", "knowledge", "popularity", "momentum", "advantage", "support", "control", "confidence", "recognition"],
+    "achieve": ["goal", "success", "result", "objective", "balance", "growth", "consensus", "recognition"],
+    "express": ["opinion", "concern", "interest", "view", "gratitude", "doubt", "satisfaction", "support"],
+    "set": ["goal", "target", "standard", "example", "precedent", "agenda", "limit", "deadline", "record", "boundary"],
+    "solve": ["problem", "puzzle", "mystery", "equation", "crisis", "dispute"],
+    "exert": ["influence", "pressure", "control", "effort", "power", "authority"],
+    "hold": ["opinion", "view", "belief", "meeting", "position", "responsibility", "conversation", "election"],
+    "impose": ["constraint", "restriction", "ban", "limit", "penalty", "tax", "sanction", "condition"],
+    "play": ["role", "part", "game"],
+    "lend": ["support", "credibility", "weight", "assistance"],
+    "spark": ["debate", "interest", "controversy", "outrage", "discussion"],
+    "fuel": ["debate", "growth", "speculation", "fear", "demand"],
+    "seize": ["opportunity", "power", "control", "initiative"],
+    "establish": ["link", "precedent", "relationship", "framework", "rule", "trust"],
+    "address": ["issue", "problem", "concern", "challenge", "question"],
+    "undergo": ["change", "treatment", "transformation", "surgery", "training"],
+    "boost": ["confidence", "economy", "morale", "productivity", "sales"],
+    "tackle": ["problem", "issue", "challenge", "crime", "poverty"],
+    "weigh": ["evidence", "options", "consequences", "risks", "benefits"],
+    "mitigate": ["risk", "impact", "effect", "damage", "consequences"],
+    "undermine": ["confidence", "authority", "credibility", "effort", "stability"],
+    "facilitate": ["learning", "communication", "trade", "growth", "discussion"],
+    "yield": ["results", "profit", "insight", "evidence", "benefit"],
+    "alleviate": ["poverty", "pain", "pressure", "suffering", "burden"],
+    "advocate": ["change", "reform", "approach", "policy"],
+    "implement": ["policy", "plan", "reform", "strategy", "change", "system"],
+    "highlight": ["importance", "need", "issue", "problem", "difference", "risk"],
+}
+
+ADJ_COLL = {
+    "significant": ["impact", "increase", "difference", "change", "role", "improvement", "reduction", "contribution", "factor", "correlation", "effect", "progress", "amount"],
+    "key": ["factor", "role", "issue", "element", "feature", "point", "component", "player", "question", "finding", "difference", "concept"],
+    "major": ["problem", "role", "issue", "change", "impact", "factor", "concern", "contribution", "breakthrough", "source", "cause"],
+    "strong": ["argument", "evidence", "correlation", "support", "influence", "demand", "opposition", "relationship", "emphasis", "link", "economy"],
+    "growing": ["concern", "demand", "interest", "awareness", "evidence", "trend", "problem", "population", "economy", "gap"],
+    "widespread": ["support", "criticism", "belief", "use", "concern", "acceptance", "adoption", "poverty", "damage"],
+    "profound": ["impact", "effect", "influence", "change", "knowledge", "understanding", "significance"],
+    "serious": ["problem", "concern", "consequence", "threat", "injury", "doubt", "damage", "illness", "crime"],
+    "considerable": ["amount", "attention", "influence", "progress", "effort", "success", "debate", "uncertainty", "importance"],
+    "crucial": ["role", "factor", "importance", "element", "stage", "decision", "evidence", "difference"],
+    "valuable": ["insight", "contribution", "resource", "experience", "lesson", "information", "asset", "opportunity"],
+    "compelling": ["evidence", "argument", "case", "reason", "story", "need"],
+    "underlying": ["cause", "assumption", "principle", "problem", "mechanism", "structure", "factor", "theme"],
+    "rapid": ["growth", "change", "increase", "decline", "expansion", "progress", "development"],
+    "vast": ["majority", "amount", "array", "difference", "knowledge", "resources", "experience"],
+    "vital": ["role", "importance", "component", "part", "evidence", "resource"],
+    "extensive": ["research", "experience", "knowledge", "damage", "use", "network", "coverage"],
+    "fundamental": ["change", "principle", "difference", "question", "right", "problem", "shift"],
+    "potential": ["risk", "benefit", "impact", "danger", "problem", "customer", "threat"],
+    "ongoing": ["debate", "research", "process", "concern", "support", "investigation"],
+    "controversial": ["issue", "decision", "topic", "figure", "policy"],
+    "abrupt": ["change", "end", "halt", "departure", "shift"],
+    "marked": ["increase", "improvement", "difference", "decline", "contrast"],
+    "deep-rooted": ["belief", "problem", "tradition", "prejudice", "fear"],
+    "inherent": ["risk", "danger", "flaw", "contradiction", "limitation", "bias"],
+    "negligible": ["effect", "impact", "amount", "difference", "risk"],
+    "salient": ["feature", "point", "characteristic", "issue"],
+    "tentative": ["conclusion", "agreement", "plan", "step", "explanation"],
+    "robust": ["evidence", "growth", "economy", "system", "debate", "framework"],
+    "stark": ["contrast", "difference", "reminder", "warning", "reality"],
+    "adverse": ["effect", "impact", "reaction", "consequence", "condition"],
+    "pervasive": ["influence", "problem", "belief", "use", "presence"],
+}
+
+# nouns / words that are safe distractors (rarely the collocate asked for)
+_DISTRACTOR_NOUNS = ["weather", "breakfast", "shoe", "garden", "river", "song", "ticket",
+                     "blanket", "window", "pizza", "bicycle", "holiday", "carpet", "candle"]
 
 
-# ----- Bridge the Idea: pick the connector that links A and B -----
-BRIDGES = [
-    {"a": "The experiment was repeated many times.", "b": "___ the results were consistent.",
-     "answer": "As a result", "options": ["As a result", "However", "For example", "In contrast"], "difficulty": "easy"},
-    {"a": "Solar power is clean and renewable.", "b": "___ it is becoming cheaper every year.",
-     "answer": "Moreover", "options": ["Moreover", "However", "Nevertheless", "In contrast"], "difficulty": "easy"},
-    {"a": "The plan looked promising on paper.", "b": "___ it failed in practice.",
-     "answer": "However", "options": ["However", "Therefore", "Similarly", "Moreover"], "difficulty": "easy"},
-    {"a": "Cities offer many job opportunities.", "b": "___ they also suffer from pollution and crowding.",
-     "answer": "On the other hand", "options": ["On the other hand", "As a result", "For instance", "Likewise"], "difficulty": "medium"},
-    {"a": "Many languages are disappearing.", "b": "___ linguists are working hard to record them.",
-     "answer": "Consequently", "options": ["Consequently", "For example", "In contrast", "Similarly"], "difficulty": "medium"},
-    {"a": "Regular exercise strengthens the heart.", "b": "___ it improves mental well-being.",
-     "answer": "In addition", "options": ["In addition", "However", "Nonetheless", "In contrast"], "difficulty": "easy"},
-    {"a": "The data were incomplete.", "b": "___ the researchers could not draw firm conclusions.",
-     "answer": "Therefore", "options": ["Therefore", "Nevertheless", "For example", "Similarly"], "difficulty": "medium"},
-    {"a": "Whales are mammals, not fish.", "b": "___ dolphins breathe air through lungs.",
-     "answer": "Likewise", "options": ["Likewise", "However", "As a result", "In contrast"], "difficulty": "medium"},
-    {"a": "The theory is widely accepted.", "b": "___ some scientists remain unconvinced.",
-     "answer": "Nevertheless", "options": ["Nevertheless", "Therefore", "Moreover", "For instance"], "difficulty": "hard"},
-    {"a": "Automation increases efficiency.", "b": "___ it may displace many workers.",
-     "answer": "Conversely", "options": ["Conversely", "Hence", "Similarly", "Furthermore"], "difficulty": "hard"},
-    {"a": "He wanted to study abroad.", "b": "___ he applied to several universities overseas.",
-     "answer": "Accordingly", "options": ["Accordingly", "However", "In contrast", "For example"], "difficulty": "hard"},
-    {"a": "The museum has ancient pottery.", "b": "___ it displays tools made of bone and stone.",
-     "answer": "For instance", "options": ["For instance", "However", "Therefore", "Nevertheless"], "difficulty": "medium"},
-    {"a": "It rained heavily all night.", "b": "___ the match was cancelled.",
-     "answer": "As a result", "options": ["As a result", "However", "For example", "Similarly"], "difficulty": "easy"},
-    {"a": "She studied very hard.", "b": "___ she passed the exam easily.",
-     "answer": "Therefore", "options": ["Therefore", "However", "For instance", "In contrast"], "difficulty": "easy"},
-    {"a": "The restaurant has great food.", "b": "___ the service is very slow.",
-     "answer": "However", "options": ["However", "Therefore", "Moreover", "Likewise"], "difficulty": "easy"},
-    {"a": "Reading widens your vocabulary.", "b": "___ it improves your writing.",
-     "answer": "In addition", "options": ["In addition", "However", "In contrast", "Nevertheless"], "difficulty": "easy"},
-    {"a": "He missed the bus.", "b": "___ he was late for work.",
-     "answer": "Consequently", "options": ["Consequently", "However", "For example", "Similarly"], "difficulty": "easy"},
-    {"a": "The phone is cheap.", "b": "___ the battery lasts all day.",
-     "answer": "Moreover", "options": ["Moreover", "However", "Nevertheless", "In contrast"], "difficulty": "easy"},
-    {"a": "Electric cars produce no exhaust.", "b": "___ the electricity may come from coal.",
-     "answer": "However", "options": ["However", "Therefore", "Likewise", "Moreover"], "difficulty": "medium"},
-    {"a": "The company cut its prices.", "b": "___ sales increased sharply.",
-     "answer": "As a result", "options": ["As a result", "However", "For instance", "Nevertheless"], "difficulty": "medium"},
-    {"a": "Rainforests store huge amounts of carbon.", "b": "___ they shelter countless species.",
-     "answer": "Furthermore", "options": ["Furthermore", "However", "In contrast", "Otherwise"], "difficulty": "medium"},
-    {"a": "Some students learn by listening.", "b": "___ others learn best by doing.",
-     "answer": "In contrast", "options": ["In contrast", "Therefore", "Moreover", "As a result"], "difficulty": "medium"},
-    {"a": "Vaccines prevent many diseases.", "b": "___ they are not completely risk-free.",
-     "answer": "Nevertheless", "options": ["Nevertheless", "Therefore", "Likewise", "Furthermore"], "difficulty": "medium"},
-    {"a": "He had little formal training.", "b": "___ he became a respected expert.",
-     "answer": "Nonetheless", "options": ["Nonetheless", "Therefore", "Similarly", "Moreover"], "difficulty": "hard"},
-    {"a": "The hypothesis was elegant.", "b": "___ the data failed to support it.",
-     "answer": "Yet", "options": ["Yet", "Hence", "Likewise", "Furthermore"], "difficulty": "hard"},
-    {"a": "Funding for the arts was cut.", "b": "___ several theatres were forced to close.",
-     "answer": "Accordingly", "options": ["Accordingly", "However", "Conversely", "For instance"], "difficulty": "hard"},
-    {"a": "Urban populations are growing.", "b": "___ rural areas are steadily emptying.",
-     "answer": "Conversely", "options": ["Conversely", "Therefore", "Likewise", "Furthermore"], "difficulty": "hard"},
-    {"a": "The author cites extensive evidence.", "b": "___ critics still question her methods.",
-     "answer": "Even so", "options": ["Even so", "Therefore", "Hence", "Likewise"], "difficulty": "hard"},
-    {"a": "Automation boosts productivity.", "b": "___ it raises concerns about employment.",
-     "answer": "At the same time", "options": ["At the same time", "Therefore", "Hence", "For example"], "difficulty": "hard"},
-]
+def _chunks(seq, size):
+    for i in range(0, len(seq), size):
+        yield seq[i:i + size]
+
+
+def _build_collocations():
+    items = []
+    all_nouns = sorted({n for ns in VERB_COLL.values() for n in ns}
+                       | {n for ns in ADJ_COLL.values() for n in ns})
+    # head-target items: "which words go with VERB/ADJECTIVE?"
+    for families in (VERB_COLL, ADJ_COLL):
+        for head, nouns in families.items():
+            pool = nouns[:]
+            random.shuffle(pool)
+            others = list(set(all_nouns) - set(nouns)) + _DISTRACTOR_NOUNS
+            for group in _chunks(pool, 3):
+                if len(group) < 2:
+                    continue
+                bad = random.sample(others, 3)
+                items.append({"word": head, "good": list(group), "bad": bad,
+                              "difficulty": _difficulty_of(head)})
+    # noun-target items (inverted): "which words go with NOUN?"
+    inverted = {}
+    for families in (VERB_COLL, ADJ_COLL):
+        for head, nouns in families.items():
+            for n in nouns:
+                inverted.setdefault(n, []).append(head)
+    all_heads = list(VERB_COLL) + list(ADJ_COLL)
+    for noun, heads in inverted.items():
+        random.shuffle(heads)
+        good = heads[:4]
+        bad = random.sample([h for h in all_heads if h not in heads], 3)
+        items.append({"word": noun, "good": good, "bad": bad,
+                      "difficulty": _difficulty_of(noun)})
+    return items
+
+
+# =========================================================================
+# Bridge the Idea - connectors grouped by relation + paired sentences
+# =========================================================================
+# connector -> difficulty tier
+CONNECTORS = {
+    "cause": {"As a result": "easy", "So": "easy", "Therefore": "medium", "Consequently": "medium",
+              "Thus": "hard", "Hence": "hard", "Accordingly": "hard"},
+    "contrast": {"However": "easy", "But": "easy", "Nevertheless": "medium", "Still": "medium",
+                 "Nonetheless": "hard", "Even so": "hard", "Yet": "hard"},
+    "addition": {"In addition": "easy", "Also": "easy", "Moreover": "medium", "Furthermore": "medium",
+                 "What is more": "hard", "Besides": "hard"},
+    "example": {"For example": "easy", "For instance": "easy", "To illustrate": "hard", "As an example": "medium"},
+    "compare": {"On the other hand": "easy", "In contrast": "medium", "Conversely": "hard", "By contrast": "hard"},
+    "similar": {"Similarly": "medium", "Likewise": "medium", "In the same way": "hard"},
+}
+
+# (premise, consequence) - b is rendered as "___ <consequence>"
+BRIDGE_PAIRS = {
+    "cause": [
+        ("The drought lasted for months.", "many crops failed."),
+        ("Demand for the product soared.", "the company expanded its factories."),
+        ("The bridge was poorly maintained.", "it eventually collapsed."),
+        ("She practised every single day.", "her playing improved dramatically."),
+        ("Fuel prices rose sharply.", "fewer people drove to work."),
+        ("The data were incomplete.", "the team could not draw firm conclusions."),
+        ("He missed several deadlines.", "he was removed from the project."),
+        ("The vaccine was widely distributed.", "infection rates fell quickly."),
+        ("Tourism collapsed during the crisis.", "many hotels were forced to close."),
+        ("The software had a serious bug.", "the launch was delayed."),
+        ("Temperatures kept rising.", "the glaciers began to melt."),
+        ("The policy reduced pollution.", "air quality in the city improved."),
+        ("Funding was suddenly withdrawn.", "the research had to stop."),
+        ("Sales exceeded every forecast.", "the firm reported record profits."),
+    ],
+    "contrast": [
+        ("The medicine is highly effective.", "it has unpleasant side effects."),
+        ("The plan looked perfect on paper.", "it failed in practice."),
+        ("The team trained hard all season.", "they lost in the final."),
+        ("The restaurant serves great food.", "the service is painfully slow."),
+        ("He had almost no formal education.", "he became a brilliant engineer."),
+        ("The theory is widely accepted.", "some scientists remain unconvinced."),
+        ("The city invested heavily in transport.", "traffic only got worse."),
+        ("The novel was a commercial success.", "critics largely dismissed it."),
+        ("Solar panels are expensive to install.", "they save money over time."),
+        ("The evidence seemed convincing.", "the jury was not persuaded."),
+        ("She was offered a higher salary.", "she chose to stay at her old job."),
+        ("The product is technically impressive.", "very few people actually buy it."),
+        ("The route is much shorter.", "it is far more dangerous."),
+        ("The app collects useful data.", "it raises privacy concerns."),
+    ],
+    "addition": [
+        ("The course is very affordable.", "it is taught by leading experts."),
+        ("Reading widens your vocabulary.", "it strengthens your writing."),
+        ("The phone is light and cheap.", "the battery lasts all day."),
+        ("Exercise strengthens the heart.", "it improves mental well-being."),
+        ("The city has excellent museums.", "it offers beautiful parks."),
+        ("The report is thorough.", "it is clearly written."),
+        ("Recycling reduces waste.", "it conserves natural resources."),
+        ("The job pays well.", "it offers generous holidays."),
+        ("The method is fast.", "it is remarkably accurate."),
+        ("Bicycles are cheap to run.", "they produce no emissions."),
+        ("The lecture was informative.", "it was genuinely entertaining."),
+        ("The region attracts tourists.", "it supports a thriving film industry."),
+        ("The design saves space.", "it lowers manufacturing costs."),
+        ("Online classes are flexible.", "they reach students in remote areas."),
+    ],
+    "example": [
+        ("Many animals hibernate in winter.", "bears sleep for months."),
+        ("Some materials conduct electricity well.", "copper is used in most wiring."),
+        ("Renewable sources are growing fast.", "wind farms now power whole towns."),
+        ("Certain foods boost concentration.", "fish is rich in helpful nutrients."),
+        ("Ancient peoples tracked the stars.", "the Maya built precise observatories."),
+        ("Technology changes how we work.", "video calls have replaced many trips."),
+        ("Some species adapt to cities.", "foxes now thrive in urban areas."),
+        ("Languages borrow words from others.", "English took 'piano' from Italian."),
+        ("Natural disasters reshape coastlines.", "tsunamis can move enormous rocks."),
+        ("Small habits affect health.", "a short daily walk lowers stress."),
+        ("Plants defend themselves chemically.", "chillies produce a burning compound."),
+        ("History repeats familiar patterns.", "empires often overextend and fall."),
+    ],
+    "compare": [
+        ("City life is fast and crowded.", "country life is slow and quiet."),
+        ("The older model was heavy.", "the new one weighs almost nothing."),
+        ("Northern winters are long and dark.", "the south stays mild all year."),
+        ("Coal is cheap but dirty.", "solar power is clean but costly."),
+        ("Some learners prefer reading.", "others remember best by listening."),
+        ("The first plan focused on speed.", "the second prioritised safety."),
+        ("Wild populations are shrinking fast.", "captive numbers keep rising."),
+        ("Traditional shops are closing.", "online sellers are booming."),
+        ("Urban areas keep growing.", "rural villages are emptying out."),
+        ("The east coast is rocky.", "the west coast is sandy and flat."),
+        ("Imports became more expensive.", "local goods grew cheaper."),
+        ("Older buildings waste energy.", "modern ones are highly efficient."),
+    ],
+    "similar": [
+        ("Plants need sunlight to grow.", "humans need sunlight for vitamin D."),
+        ("A good coach builds a strong team.", "a good teacher shapes a strong class."),
+        ("Muscles weaken without exercise.", "skills fade without practice."),
+        ("Bees are vital to flowering plants.", "bats are essential to many fruit trees."),
+        ("Rivers carry sediment to the sea.", "winds carry dust across continents."),
+        ("Reading trains the mind.", "running trains the body."),
+        ("A dam controls a river's flow.", "a valve controls a pipe's pressure."),
+        ("Bright colours warn off predators.", "loud sounds scare away intruders."),
+        ("Saving money builds security.", "saving energy builds sustainability."),
+        ("The brain prunes unused links.", "a gardener trims unwanted branches."),
+    ],
+}
+
+
+def _build_bridges():
+    items = []
+    all_connectors = [(c, rel) for rel, d in CONNECTORS.items() for c in d]
+    for rel, pairs in BRIDGE_PAIRS.items():
+        conns = CONNECTORS[rel]
+        for a, cons in pairs:
+            for conn, tier in conns.items():
+                distractors = random.sample([c for c, r in all_connectors if r != rel], 3)
+                items.append({"a": a, "b": "___ " + cons, "answer": conn,
+                              "options": [conn] + distractors, "difficulty": tier})
+    return items
+
+
+COLLOCATIONS = _build_collocations()
+BRIDGES = _build_bridges()

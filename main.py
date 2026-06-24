@@ -1,5 +1,5 @@
 import random
-from datetime import date
+from datetime import date, timedelta
 
 import storage
 import importer
@@ -36,6 +36,7 @@ def pick_profile():
 
 
 def choose_word(words):
+    today = date.today().isoformat()
     population = list(words.keys())
     weights = []
     for word in population:
@@ -43,9 +44,9 @@ def choose_word(words):
         attempts = rec.get("attempts", 0)
         wrong = rec.get("wrong", 0)
         remaining = rec.get("remaining", 0)
-        # error rate (per guess) dominates; the second term keeps new and
-        # high-repetition words in rotation even before any mistakes.
         weight = (1 + wrong) / (1 + attempts) * 100 + (1 + wrong) * remaining
+        if rec.get("next_review", today) <= today:
+            weight *= 3
         weights.append(weight)
     return random.choices(population, weights=weights, k=1)[0]
 
@@ -137,6 +138,9 @@ def startQuiz(words, stats):
                 stats["correct_answers"] += 1
                 _today(stats)["correct"] += 1
                 rec["remaining"] -= 1
+                interval = rec.get("interval", 1)
+                rec["interval"] = max(1, round(interval * 2.5))
+                rec["next_review"] = (date.today() + timedelta(days=rec["interval"])).isoformat()
                 if rec["remaining"] <= 0:
                     if word not in stats["mastered_words"]:
                         stats["mastered_words"].append(word)
@@ -146,6 +150,8 @@ def startQuiz(words, stats):
                 break
             else:
                 rec["wrong"] += 1
+                rec["interval"] = 1
+                rec["next_review"] = (date.today() + timedelta(days=1)).isoformat()
                 attempts_left -= 1
                 print(f"wrong ❌ attempts left: {attempts_left}")
                 if not hint_shown and rec.get("meaning"):

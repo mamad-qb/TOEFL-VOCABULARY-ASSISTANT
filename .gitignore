@@ -1,5 +1,13 @@
 data/
-dict/
-games/
 __pycache__/
 *.pyc
+.claude/
+dist/
+build/
+*.spec
+
+# keep the compiled dictionary and wordbank, ignore everything else in those dirs
+dict/*
+!dict/dictionary.db
+games/*
+!games/wordbank.json

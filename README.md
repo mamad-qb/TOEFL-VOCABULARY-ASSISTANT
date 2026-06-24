@@ -1,90 +1,122 @@
-# TOEFL Vocabulary Assistant
+# Lexio — TOEFL Vocabulary Assistant
 
-A trainer for the **TOEFL iBT 2026 reading "fill-in-the-blank"** task: a word is
-shown with some letters blanked out and you type the missing letters. It tracks,
-**per profile**, which words you tend to misspell and shows those more often so
-you spend your time where it counts.
+**A desktop application for mastering TOEFL academic vocabulary through spaced repetition, adaptive quizzes, and gamified learning.**
 
-Two ways to use it:
+Built with Python and Tkinter. Runs entirely offline. Packages as a single Windows `.exe` with no installation required.
 
-- **`gui.py`** – a desktop app (Lexio) with a day/night theme and letter-tile
-  fill-in-the-blank.
-- **`main.py`** – the original terminal version.
+> Developed by **Mohammad Ghorbanzadeh Bahadori** as a personal productivity tool for TOEFL iBT preparation.
 
-Both share the same data, logic, and CSV format.
+---
 
-## Features
+## Download (Windows)
 
-- **Profiles** – pick a username; progress is stored per profile in
-  `data/<name>.json` (no passwords).
-- **Spelling drill** – words are masked (first/last letter shown, interior letters
-  blanked) and you type the full word. Three attempts per word.
-- **Smart, per-user repetition** – words you get wrong more often (relative to how
-  often you've seen them) are prioritized; new words stay in rotation too.
-- **Bulk import** – add words from a **CSV or Excel (.xlsx)** file.
-- **Useful stats** – mastered / in-progress / never-tried counts, accuracy, a
-  weakest-words table (by error rate), and an "up next" study list.
-- **Meanings** – definitions come from a local **offline dictionary** if one is
-  built (see below), falling back to a free online API. Skipped silently if neither
-  is available.
+**[⬇ Download Lexio.exe](../../releases/latest)** — no installation, no Python needed. Just run it.
 
-## Run the desktop app (Lexio)
+---
+
+## What it does
+
+Lexio helps you build and retain a large academic vocabulary through scientifically-backed techniques:
+
+- **Spaced Repetition (SRS)** — each word has an adaptive review schedule. Correct answers push the next review further out (interval × 2.5); wrong answers reset it to tomorrow. The same algorithm used by Anki.
+- **MCQ Quiz** — see a word, choose the correct definition from 4 length-matched options.
+- **Spelling Practice** — read a definition and type the word from memory. Harder than MCQ and earns more XP.
+- **Word Games** — three TOEFL-style challenges: *Collocation Constellation*, *Paraphrase Duel*, and *Bridge the Idea*.
+- **Typing Lab** — paste any academic passage and retype it. Mistyped words go to your Mistake Bank automatically. Live keyboard heatmap shows key frequency.
+- **Mistake Bank** — tracks every wrong answer, sorted by error count. Your personal weak-spot list.
+- **Progress & XP system** — 10 levels, daily missions, 7-week activity heatmap, personal records, and 9 unlockable badges.
+- **Offline dictionary** — 11 MB Oxford-derived SQLite database. Definitions auto-fill when you add a word, no internet needed.
+- **Import / Export** — bulk-add words from CSV or Excel (.xlsx). Export your full deck anytime as a backup.
+
+---
+
+## Screenshots
+
+| Dashboard | Practice Hub | MCQ Quiz |
+|---|---|---|
+| *(ring + stats + missions)* | *(3 mode cards)* | *(adaptive 4-choice question)* |
+
+| Typing Lab | Progress | Word Games |
+|---|---|---|
+| *(live heatmap)* | *(7-week calendar)* | *(TOEFL challenges)* |
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| UI framework | Python 3 · Tkinter |
+| Data storage | JSON (per-user), SQLite (dictionary) |
+| SRS algorithm | SM-2 variant (interval × 2.5) |
+| Vocabulary source | 2,400-word TOEFL wordbank + 11 MB Oxford dictionary |
+| Packaging | PyInstaller (`--onefile`) |
+| CI/CD | GitHub Actions (Windows build on every push) |
+| Offline-first | All features work without internet |
+
+---
+
+## Run from source
 
 ```bash
+# Install dependencies (only needed for .xlsx import)
+pip install openpyxl
+
+# Run
 python gui.py
 ```
 
-Tkinter ships with most Python installs. On Debian/Ubuntu it's a separate system
-package:
+Requires Python 3.8+ and Tkinter (`sudo apt install python3-tk` on Debian/Ubuntu).
 
-```bash
-sudo apt install python3-tk
+---
+
+## Import format
+
+Only the `word` column is required:
+
+| column | required | default | notes |
+|---|---|---|---|
+| `word` | yes | — | the vocabulary word |
+| `meaning` | no | auto-filled | definition (fetched offline if empty) |
+| `repetition` | no | 5 | correct answers needed to master the word |
+
+Duplicate words are skipped — re-importing never resets progress.
+
+---
+
+## Build Windows exe locally
+
+On a Windows machine with Python installed:
+
+```bat
+build.bat
 ```
 
-For `.xlsx` import, also install openpyxl: `pip install -r requirements.txt`
-(CSV import and meaning lookup use only the standard library).
+Output: `dist\Lexio.exe` — a single portable file (~35 MB) containing the app, dictionary, and all data.
 
-## Run the terminal app
+---
 
-```bash
-python main.py
-```
-
-## Offline dictionary (optional)
-
-Meaning lookup works offline if you build a local dictionary from a Babylon
-glossary (`.BGL`). It is converted once into `dict/dictionary.db` (single words
-only, definitions trimmed):
-
-```bash
-pip install pyglossary
-python build_dict.py "/path/to/your.bgl"
-```
-
-`dict/` is git-ignored — the dictionary content is not redistributed. Without it,
-the app falls back to the free online dictionary API.
-
-## Import file format
-
-A header row with these columns (case-insensitive). Only `word` is required:
-
-| column       | required | default | notes                            |
-|--------------|----------|---------|----------------------------------|
-| `word`       | yes      | –       | the vocabulary word              |
-| `repetition` | no       | 5       | how many correct hits to master  |
-| `meaning`    | no       | empty   | optional definition              |
-
-See [`sample_vocab.csv`](sample_vocab.csv). Words already in your profile are
-skipped, so re-importing never resets progress.
-
-## How word selection works
-
-Each word is weighted by:
+## Project structure
 
 ```
-weight = (1 + wrong) / (1 + attempts) * 100  +  (1 + wrong) * remaining
+gui.py            — main UI (Tkinter, ~3000 lines)
+main.py           — terminal version of the quiz
+storage.py        — JSON persistence (saves to AppData on Windows)
+dictionary.py     — offline SQLite + online API fallback
+games_data.py     — word bank loader + game question generators
+importer.py       — CSV / Excel import
+build.bat         — Windows PyInstaller build script
+.github/
+  workflows/
+    build.yml     — automated Windows build + GitHub Release
 ```
 
-The first term is your error rate (missed-often words rank highest); the second
-keeps new and high-repetition words in the mix. A word is **mastered** once you
-answer it correctly `repetition` times, after which it leaves the active pool.
+---
+
+## License
+
+MIT — free to use, modify, and share.
+
+---
+
+*Mohammad Ghorbanzadeh Bahadori · [GitHub](https://github.com/mamad-qb)*

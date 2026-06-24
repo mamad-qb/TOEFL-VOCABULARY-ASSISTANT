@@ -1,7 +1,19 @@
 import json
 import os
+import sys
 
-DATA_DIR = "data"
+
+def _data_dir():
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA", os.path.expanduser("~"))
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "Lexio")
+
+
+DATA_DIR = _data_dir()
 
 
 def new_user_stats():
@@ -12,6 +24,18 @@ def new_user_stats():
         "wrong_answers": 0,
         "mastered_words": [],
         "history": {},
+        # New fields — existing data gets defaults via .get()
+        "xp": 0,
+        "level": 0,
+        "badges": [],
+        "reading_scores": [],
+        "best_wpm": 0,
+        "missions_date": "",
+        "missions": {
+            "learn_words": 0,
+            "reading_sprint": 0,
+            "type_words": 0,
+        },
     }
 
 

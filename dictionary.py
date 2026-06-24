@@ -1,11 +1,19 @@
 import json
 import os
+import sys
 import sqlite3
 import urllib.parse
 import urllib.request
 
 API_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/"
-DB_PATH = os.path.join(os.path.dirname(__file__), "dict", "dictionary.db")
+
+def _base():
+    # When frozen by PyInstaller, data files live in sys._MEIPASS
+    if getattr(sys, "frozen", False):
+        return sys._MEIPASS
+    return os.path.dirname(os.path.abspath(__file__))
+
+DB_PATH = os.path.join(_base(), "dict", "dictionary.db")
 
 _con = None
 _db_checked = False

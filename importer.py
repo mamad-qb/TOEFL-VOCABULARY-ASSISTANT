@@ -1,5 +1,6 @@
 import csv
 import os
+from datetime import date
 
 
 def new_word(repetition=5, meaning=None):
@@ -8,6 +9,8 @@ def new_word(repetition=5, meaning=None):
         "attempts": 0,
         "wrong": 0,
         "meaning": meaning,
+        "interval": 1,
+        "next_review": date.today().isoformat(),
     }
 
 

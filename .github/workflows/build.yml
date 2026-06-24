@@ -1,0 +1,48 @@
+name: Build & Release Windows App
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install pyinstaller openpyxl
+
+      - name: Build single exe
+        run: |
+          pyinstaller --noconfirm `
+            --onefile `
+            --windowed `
+            --name "Lexio" `
+            --add-data "dict\dictionary.db;dict" `
+            --add-data "games\wordbank.json;games" `
+            --hidden-import "tkinter" `
+            --hidden-import "tkinter.font" `
+            gui.py
+
+      - name: Delete previous latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>$null || true
+
+      - name: Create new latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create latest dist\Lexio.exe `
+            --title "Lexio — Latest Build" `
+            --notes "Automated build from the latest commit. Download Lexio.exe and run it — no installation needed." `
+            --latest
