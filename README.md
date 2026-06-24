@@ -12,6 +12,8 @@ Built with Python and Tkinter. Runs entirely offline. Packages as a single Windo
 
 **[⬇ Download Lexio.exe](../../releases/latest)** — no installation, no Python needed. Just run it.
 
+New to the app? Read the **[User Guide](USAGE.md)** for step-by-step instructions.
+
 ---
 
 ## What it does

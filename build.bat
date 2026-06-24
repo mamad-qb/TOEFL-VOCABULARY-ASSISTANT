@@ -7,6 +7,7 @@ pyinstaller --noconfirm ^
   --onefile ^
   --windowed ^
   --name "Lexio" ^
+  --icon "lexio.ico" ^
   --add-data "dict\dictionary.db;dict" ^
   --add-data "games\wordbank.json;games" ^
   --hidden-import "tkinter" ^
